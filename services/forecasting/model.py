@@ -174,14 +174,15 @@ def generate_forecast(db, week_start_date: datetime):
         # --- Net-Aware Demand Calculation ---
         current_stock = float(supply._mapping.get("current_stock_kg", 0.0) or 0.0)
         gross_demand = max(baseline, ridge_prediction)
-        safety_stock = max(1.0, gross_demand * 0.10) if gross_demand > 0 else 0.0
+        # Safety stock: 10% dari gross demand (atau minimal 0.2 kg jika ada kebutuhan)
+        safety_stock = max(0.2, gross_demand * 0.10) if gross_demand > 0 else 0.0
         net_deficit = (gross_demand + safety_stock) - current_stock
         
-        min_order = float(supply._mapping["minOrderKg"])
+        # Hitung kebutuhan belanja murni (presisi sesuai kebutuhan riil AI)
         if net_deficit <= 0 or chosen_farmer[ing_id][0] != supply._mapping["farmerId"]:
             final_prediction = 0.0
         else:
-            final_prediction = max(min_order, net_deficit)
+            final_prediction = net_deficit
         
         forecasts.append({
             "ingredient_id": ing_id,
