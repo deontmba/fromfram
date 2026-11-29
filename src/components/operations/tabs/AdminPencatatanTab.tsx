@@ -487,6 +487,7 @@ export function AdminPencatatanTab() {
                   <th>Log</th>
                   <th>Waktu</th>
                   <th>Bahan baku</th>
+                  <th>Keterangan / Alasan</th>
                   <th>Sumber</th>
                   <th>Mutasi</th>
                   <th className={styles.alignRight}>Volume</th>
@@ -496,14 +497,15 @@ export function AdminPencatatanTab() {
               </thead>
               <tbody>
                 {ingLoading ? (
-                  <tr><td colSpan={8} className={styles.emptyState}>Memuat catatan bahan baku...</td></tr>
+                  <tr><td colSpan={9} className={styles.emptyState}>Memuat catatan bahan baku...</td></tr>
                 ) : ingList.length === 0 ? (
-                  <tr><td colSpan={8} className={styles.emptyState}>Belum ada catatan bahan baku.</td></tr>
+                  <tr><td colSpan={9} className={styles.emptyState}>Belum ada catatan bahan baku.</td></tr>
                 ) : (
                   ingList.map((ing) => {
                     const { date, time } = formatDateTime(ing.createdAt);
                     const kg = mutationKg(ing);
                     const status = ING_STATUS[ing.status];
+                    const keterangan = ing.notes || ing.menuName || "-";
                     return (
                       <tr key={ing.id}>
                         <td>
@@ -516,7 +518,9 @@ export function AdminPencatatanTab() {
                         </td>
                         <td>
                           <span className={styles.tableKey}>{ing.ingredient?.name || "-"}</span>
-                          {(ing.menuName || ing.notes) && <span className={styles.cellSub}>{ing.menuName || ing.notes}</span>}
+                        </td>
+                        <td>
+                          <span style={{ fontSize: "0.85rem", color: "var(--text)" }}>{keterangan}</span>
                         </td>
                         <td>{mutationSource(ing)}</td>
                         <td>{mutationLabel(ing)}</td>
