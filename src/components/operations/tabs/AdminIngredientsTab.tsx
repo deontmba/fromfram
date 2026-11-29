@@ -283,6 +283,8 @@ function StockAdjustModal({
   const [deltaInput, setDeltaInput] = useState("0");
   const [directInput, setDirectInput] = useState(String(ingredient.stockKg));
   const [tab, setTab] = useState<"delta" | "direct">("delta");
+  const [reasonCategory, setReasonCategory] = useState<string>("Bahan Rusak / Busuk");
+  const [customNotes, setCustomNotes] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
 
@@ -295,6 +297,22 @@ function StockAdjustModal({
 
   const QUICK_AMOUNTS = [0.5, 1, 2, 5, 10, 20];
 
+  const SUBTRACT_REASONS = [
+    "Bahan Rusak / Busuk",
+    "Kedaluwarsa (Expired)",
+    "Penyusutan / Selisih Timbang",
+    "Uji Coba Resep / QC",
+    "Koreksi Stok Opname",
+    "Lainnya",
+  ];
+
+  const ADD_REASONS = [
+    "Pembelian Langsung / Darurat",
+    "Bonus / Retur Mitra",
+    "Koreksi Stok Opname",
+    "Lainnya",
+  ];
+
   async function handleSubmit() {
     setError("");
     let deltaKg = 0;
@@ -305,6 +323,7 @@ function StockAdjustModal({
     } else {
       if (isNaN(direct) || direct < 0) { setError("Masukkan stok akhir yang valid (>= 0)."); return; }
       deltaKg = direct - ingredient.stockKg;
+      if (deltaKg === 0) { setError("Stok baru sama dengan stok saat ini."); return; }
     }
 
     setIsSubmitting(true);
@@ -313,7 +332,11 @@ function StockAdjustModal({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ deltaKg }),
+        body: JSON.stringify({
+          deltaKg,
+          reasonCategory,
+          notes: customNotes.trim(),
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Gagal mengubah stok.");
@@ -392,7 +415,10 @@ function StockAdjustModal({
                 type="button"
                 className={clsx(styles.segmentedItem, mode === "add" && styles.segmentedItemActive)}
                 aria-pressed={mode === "add"}
-                onClick={() => setMode("add")}
+                onClick={() => {
+                  setMode("add");
+                  setReasonCategory(ADD_REASONS[0]);
+                }}
               >
                 <Plus aria-hidden="true" />
                 Tambah stok
@@ -401,7 +427,10 @@ function StockAdjustModal({
                 type="button"
                 className={clsx(styles.segmentedItem, mode === "subtract" && styles.segmentedItemActive)}
                 aria-pressed={mode === "subtract"}
-                onClick={() => setMode("subtract")}
+                onClick={() => {
+                  setMode("subtract");
+                  setReasonCategory(SUBTRACT_REASONS[0]);
+                }}
               >
                 <Minus aria-hidden="true" />
                 Kurangi stok
@@ -429,6 +458,36 @@ function StockAdjustModal({
         ) : (
           stepper(directInput, setDirectInput, "Stok akhir")
         )}
+
+        <div className={styles.field}>
+          <label className={styles.fieldLabel}>
+            Kategori Alasan Penyesuaian
+          </label>
+          <select
+            className={styles.select}
+            value={reasonCategory}
+            onChange={(e) => setReasonCategory(e.target.value)}
+          >
+            {(mode === "subtract" ? SUBTRACT_REASONS : ADD_REASONS).map((reason) => (
+              <option key={reason} value={reason}>
+                {reason}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className={styles.field}>
+          <label className={styles.fieldLabel}>
+            Keterangan Tambahan (Opsional)
+          </label>
+          <input
+            className={styles.input}
+            type="text"
+            placeholder="Contoh: Ditemukan 2 kg berjamur di ruang pendingin B"
+            value={customNotes}
+            onChange={(e) => setCustomNotes(e.target.value)}
+          />
+        </div>
 
         <div className={styles.statLine}>
           Stok setelah perubahan

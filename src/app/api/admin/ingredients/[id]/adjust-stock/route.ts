@@ -4,7 +4,7 @@ import { verifyAdminRequest as verifyAdmin } from '@/lib/auth';
 
 
 // PATCH /api/admin/ingredients/[id]/adjust-stock
-// Body: { deltaKg: number }  — bisa positif (tambah) atau negatif (kurang)
+// Body: { deltaKg: number, reasonCategory?: string, notes?: string }
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = await verifyAdmin(req);
   if ('error' in auth) return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
@@ -14,6 +14,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   try {
     const body = await req.json();
     const deltaKg = Number(body.deltaKg);
+    const reasonCategory = typeof body.reasonCategory === 'string' ? body.reasonCategory.trim() : '';
+    const customNotes = typeof body.notes === 'string' ? body.notes.trim() : '';
 
     if (!Number.isFinite(deltaKg) || deltaKg === 0) {
       return NextResponse.json({ error: 'deltaKg harus berupa angka bukan nol.' }, { status: 400 });
@@ -34,14 +36,24 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const newStock = updated.stockKg;
     const existing = { stockKg: newStock - deltaKg };
 
-    // Otomatis catat di IngredientLedger (Read-Only)
-    const randomSuffix = crypto.randomUUID().slice(0, 8).toUpperCase(); // unique code column: 4 random digits collided
+    // Format catatan mutasi lengkap dengan alasan/keterangan
+    const randomSuffix = crypto.randomUUID().slice(0, 8).toUpperCase();
     const code = `#BB-2026-${String(randomSuffix).padStart(4, '0')}`;
     const refCode = deltaKg > 0 ? `TIK/IN/${randomSuffix}` : `TIK/OUT/${randomSuffix}`;
     const status = deltaKg > 0 ? 'COMPLETED' : 'SIAP_PAKAI';
-    const notes = deltaKg > 0
-      ? `Penambahan stok presisi oleh Admin (+${deltaKg.toFixed(2)} kg)`
-      : `Pengurangan stok presisi oleh Admin (${deltaKg.toFixed(2)} kg)`;
+
+    // Rangkai keterangan mutasi
+    let formattedNotes = '';
+    const reasonPrefix = reasonCategory ? `[${reasonCategory}] ` : '';
+    if (customNotes) {
+      formattedNotes = `${reasonPrefix}${customNotes}`;
+    } else if (reasonCategory) {
+      formattedNotes = `${reasonPrefix}${deltaKg > 0 ? 'Penambahan stok' : 'Pengurangan stok'} (${deltaKg > 0 ? '+' : ''}${deltaKg.toFixed(2)} kg)`;
+    } else {
+      formattedNotes = deltaKg > 0
+        ? `Penambahan stok presisi oleh Admin (+${deltaKg.toFixed(2)} kg)`
+        : `Pengurangan stok presisi oleh Admin (${deltaKg.toFixed(2)} kg)`;
+    }
 
     await prisma.ingredientLedger.create({
       data: {
@@ -54,7 +66,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         qtyChangeKg: deltaKg,
         stockBeforeKg: existing.stockKg,
         stockAfterKg: newStock,
-        notes,
+        notes: formattedNotes,
       },
     }).catch((ledgerErr: unknown) => {
       console.warn('[LEDGER WRITE WARNING]', ledgerErr);
