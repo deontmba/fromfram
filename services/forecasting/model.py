@@ -177,12 +177,31 @@ def generate_forecast(db, week_start_date: datetime):
         # Safety stock: 10% dari gross demand (atau minimal 0.2 kg jika ada kebutuhan)
         safety_stock = max(0.2, gross_demand * 0.10) if gross_demand > 0 else 0.0
         net_deficit = (gross_demand + safety_stock) - current_stock
-        
-        # Hitung kebutuhan belanja murni (presisi sesuai kebutuhan riil AI)
-        if net_deficit <= 0 or chosen_farmer[ing_id][0] != supply._mapping["farmerId"]:
+
+        # --- Zero-Stock Guarantee ---
+        # Jika stok gudang = 0 kg, bahan baku WAJIB masuk forecast untuk dibeli,
+        # minimal sebesar safety stock minimum (0.2 kg) agar tidak pernah terlewat.
+        # Ini memastikan bahan dengan stok habis tidak pernah menghasilkan 0.0 rekomendasi.
+        is_zero_stock = current_stock <= 0.0
+        is_chosen_farmer = chosen_farmer[ing_id][0] == supply._mapping["farmerId"]
+
+        if not is_chosen_farmer:
+            # Petani bukan yang dipilih untuk bahan ini, skip
             final_prediction = 0.0
-        else:
+        elif net_deficit > 0:
+            # Kebutuhan normal: stok tidak cukup menutup demand + safety stock
             final_prediction = net_deficit
+        elif is_zero_stock:
+            # Stok habis total tapi tidak ada demand tercatat:
+            # gunakan safety stock minimum sebagai rekomendasi beli awal
+            if gross_demand > 0:
+                final_prediction = safety_stock
+            else:
+                # Tidak ada demand sama sekali: rekomendasikan safety stock minimum 0.2 kg
+                final_prediction = 0.2
+        else:
+            # Stok mencukupi, tidak perlu beli
+            final_prediction = 0.0
         
         forecasts.append({
             "ingredient_id": ing_id,
