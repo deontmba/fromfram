@@ -10,7 +10,10 @@
     "seed": "prisma db seed",
     "smoke:ci": "node scripts/ci-smoke-test.mjs",
     "test:unit": "jest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:whitebox": "jest --config jest.whitebox.config.ts",
+    "test:blackbox": "playwright test --config playwright.blackbox.config.ts",
+    "test:blackbox:report": "playwright show-report playwright-report-blackbox"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.6.0",
