@@ -20,3 +20,14 @@ export function formatRelativeTime(date: Date | null | undefined): string {
   const diffWeeks = Math.floor(diffDays / 7);
   return `${diffWeeks} minggu lalu`;
 }
+
+const rupiahFormatter = new Intl.NumberFormat('id-ID', {
+  style: 'currency',
+  currency: 'IDR',
+  maximumFractionDigits: 0,
+});
+
+/** Whole rupiah, e.g. "Rp 150.000". */
+export function formatRupiah(amount: number): string {
+  return rupiahFormatter.format(amount);
+}

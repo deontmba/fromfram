@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
+import { prismaErrorCode } from '@/lib/errors';
 import { verifyRequestRole } from '@/lib/auth';
 
 const verifyNutritionist = (req: NextRequest) => verifyRequestRole(req, 'NUTRITIONIST');
@@ -45,8 +46,8 @@ export async function POST(req: NextRequest) {
       },
     });
     return NextResponse.json({ data: ingredient }, { status: 201 });
-  } catch (error: any) {
-    if (error?.code === 'P2002') return NextResponse.json({ error: 'Nama bahan baku sudah ada.' }, { status: 409 });
+  } catch (error) {
+    if (prismaErrorCode(error) === 'P2002') return NextResponse.json({ error: 'Nama bahan baku sudah ada.' }, { status: 409 });
     console.error('[NUTRITIONIST INGREDIENTS POST ERROR]', error);
     return NextResponse.json({ error: 'Failed to create ingredient.' }, { status: 500 });
   }

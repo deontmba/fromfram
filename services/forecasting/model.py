@@ -4,6 +4,57 @@ from sklearn.linear_model import Ridge
 from sqlalchemy import text
 from datetime import datetime
 
+MIN_HISTORY_WEEKS = 4        # fewer weeks of usage history: no Ridge model, baseline only
+DEFAULT_CONFIDENCE = 0.6     # confidence while there is too little history
+FALLBACK_MAPE = 0.4          # used when no week has a usable actual quantity
+MIN_SAFETY_STOCK_KG = 0.2    # also the order for an out-of-stock ingredient with no demand
+
+
+def compute_order_quantity(baseline, ridge_prediction, current_stock, is_chosen_farmer=True):
+    """Net-aware order for one ingredient and farmer.
+
+    gross demand  = max(baseline, ridge prediction)
+    safety stock  = max(0.2, 10% of gross demand), or 0 without demand
+    net deficit   = gross demand + safety stock - current stock
+
+    Only the chosen (cheapest) farmer gets an order. An ingredient that is out of stock is
+    always ordered: with any demand the deficit is already positive, and with no demand at
+    all it still gets the 0.2 kg minimum so it is never skipped.
+    """
+    gross_demand = max(baseline, ridge_prediction)
+    safety_stock = max(MIN_SAFETY_STOCK_KG, gross_demand * 0.10) if gross_demand > 0 else 0.0
+    net_deficit = (gross_demand + safety_stock) - current_stock
+
+    if not is_chosen_farmer:
+        final_prediction = 0.0
+    elif net_deficit > 0:
+        final_prediction = net_deficit
+    elif current_stock <= 0.0:
+        # Reached only without demand: any demand on empty stock makes the deficit positive.
+        final_prediction = MIN_SAFETY_STOCK_KG
+    else:
+        final_prediction = 0.0
+
+    return {
+        "gross_demand": gross_demand,
+        "safety_stock": safety_stock,
+        "net_deficit": net_deficit,
+        "final_prediction": final_prediction,
+    }
+
+
+def mape_confidence(actual, predicted):
+    """Confidence = 1 - mean absolute percentage error of past predictions, floored at 0.
+
+    Weeks with an actual of 0 give an infinite error and are left out; with no usable week
+    the error falls back to FALLBACK_MAPE.
+    """
+    mape = np.abs((actual - predicted) / actual).replace([np.inf, -np.inf], np.nan)
+    avg_mape = mape.mean()
+    if pd.isna(avg_mape):
+        avg_mape = FALLBACK_MAPE
+    return max(0.0, 1.0 - avg_mape)
+
 def generate_forecast(db, week_start_date: datetime):
     # 1. Ingredients and suppliers:
     # Prioritizes explicit FarmerSupplyItem, but falls back directly to Ingredient
@@ -104,9 +155,9 @@ def generate_forecast(db, week_start_date: datetime):
 
         baseline = baseline_map.get(ing_id, 0.0)
         
-        if len(hist_df) < 4:
+        if len(hist_df) < MIN_HISTORY_WEEKS:
             ridge_prediction = 0.0
-            confidence_score = 0.6
+            confidence_score = DEFAULT_CONFIDENCE
         else:
             # Menu counts history
             menu_query = text("""
@@ -163,46 +214,19 @@ def generate_forecast(db, week_start_date: datetime):
             if ridge_prediction < 0:
                 ridge_prediction = 0
                 
-            # MAPE confidence score
-            hist_df['mape'] = np.abs((hist_df['actualQtyUsedKg'] - hist_df['predictedQtyKg']) / hist_df['actualQtyUsedKg'])
-            hist_df.replace([np.inf, -np.inf], np.nan, inplace=True)
-            avg_mape = hist_df['mape'].mean()
-            if pd.isna(avg_mape):
-                avg_mape = 0.4
-            confidence_score = max(0.0, 1.0 - avg_mape)
+            confidence_score = mape_confidence(hist_df['actualQtyUsedKg'], hist_df['predictedQtyKg'])
 
-        # --- Net-Aware Demand Calculation ---
         current_stock = float(supply._mapping.get("current_stock_kg", 0.0) or 0.0)
-        gross_demand = max(baseline, ridge_prediction)
-        # Safety stock: 10% dari gross demand (atau minimal 0.2 kg jika ada kebutuhan)
-        safety_stock = max(0.2, gross_demand * 0.10) if gross_demand > 0 else 0.0
-        net_deficit = (gross_demand + safety_stock) - current_stock
+        order = compute_order_quantity(
+            baseline,
+            ridge_prediction,
+            current_stock,
+            is_chosen_farmer=chosen_farmer[ing_id][0] == supply._mapping["farmerId"],
+        )
+        gross_demand = order["gross_demand"]
+        safety_stock = order["safety_stock"]
+        final_prediction = order["final_prediction"]
 
-        # --- Zero-Stock Guarantee ---
-        # Jika stok gudang = 0 kg, bahan baku WAJIB masuk forecast untuk dibeli,
-        # minimal sebesar safety stock minimum (0.2 kg) agar tidak pernah terlewat.
-        # Ini memastikan bahan dengan stok habis tidak pernah menghasilkan 0.0 rekomendasi.
-        is_zero_stock = current_stock <= 0.0
-        is_chosen_farmer = chosen_farmer[ing_id][0] == supply._mapping["farmerId"]
-
-        if not is_chosen_farmer:
-            # Petani bukan yang dipilih untuk bahan ini, skip
-            final_prediction = 0.0
-        elif net_deficit > 0:
-            # Kebutuhan normal: stok tidak cukup menutup demand + safety stock
-            final_prediction = net_deficit
-        elif is_zero_stock:
-            # Stok habis total tapi tidak ada demand tercatat:
-            # gunakan safety stock minimum sebagai rekomendasi beli awal
-            if gross_demand > 0:
-                final_prediction = safety_stock
-            else:
-                # Tidak ada demand sama sekali: rekomendasikan safety stock minimum 0.2 kg
-                final_prediction = 0.2
-        else:
-            # Stok mencukupi, tidak perlu beli
-            final_prediction = 0.0
-        
         forecasts.append({
             "ingredient_id": ing_id,
             "ingredient_name": supply._mapping["ingredient_name"],

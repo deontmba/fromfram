@@ -1,12 +1,10 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import Script from "next/script";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import { Check, CreditCard } from "lucide-react";
 import {
   CheckoutLayout,
@@ -272,7 +270,6 @@ export function PaymentScreen({ midtransClientKey, isMidtransProduction }: Payme
 
   const snapToken = transaction.snapToken;
   const canPay = !isPreparing && Boolean(transaction.snapToken);
-  const paymentAmount = transaction.amount ?? summary.total;
 
   useEffect(() => {
     setIsMounted(true);

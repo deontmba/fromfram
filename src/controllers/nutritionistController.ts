@@ -38,8 +38,9 @@ export async function getNutritionistActivities(userId: string) {
 
   const [recentRecipes, recentMenus] = await Promise.all([
     prisma.recipe.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { createdAt: 'desc' },
       take: 5,
+      select: { name: true, createdAt: true },
     }),
     prisma.weeklyMenu.findMany({
       include: { recipe: { select: { name: true } } },
@@ -54,7 +55,7 @@ export async function getNutritionistActivities(userId: string) {
     activities.push({
       type: 'recipe',
       text: `Resep ditambahkan: ${recipe.name}`,
-      time: new Date().toISOString(),
+      time: recipe.createdAt.toISOString(),
     });
   }
 
@@ -227,7 +228,7 @@ export async function updateNutritionistRecipe(userId: string, recipeId: string,
       ...(sodium !== undefined && { sodium }),
       ...(sugar !== undefined && { sugar }),
       ...(micronutrients !== undefined && {
-        micronutrients: micronutrients === null ? Prisma.JsonNull : (micronutrients as any)
+        micronutrients: micronutrients === null ? Prisma.JsonNull : micronutrients
       }),
       ...(servings !== undefined && { servings }),
       ...(imageUrl !== undefined && { imageUrl }),
@@ -511,51 +512,6 @@ export async function autoGenerateNutritionistWeeklyMenu(userId: string) {
       weekStartDate: targetWeekStart.toISOString(),
     },
     status: 201,
-  };
-}
-
-export async function getNutritionistDashboardActivity(userId: string) {
-  const authError = await verifyNutritionist(userId);
-  if (authError) return authError;
-
-  const [recentRecipes, recentWeeklyMenus] = await Promise.all([
-    prisma.recipe.findMany({
-      orderBy: { id: 'desc' },
-      take: 3,
-    }),
-    prisma.weeklyMenu.findMany({
-      orderBy: { weekStartDate: 'desc' },
-      take: 3,
-      include: { recipe: { select: { name: true } } },
-    }),
-  ]);
-
-  const activities: Array<{ text: string; time: string; icon: string }> = [];
-
-  recentRecipes.forEach((r, idx) => {
-    const times = ["1 jam lalu", "3 jam lalu", "1 hari lalu"];
-    activities.push({
-      text: `Resep baru ditambahkan: ${r.name}`,
-      time: times[idx] || "1 hari lalu",
-      icon: "BookIcon",
-    });
-  });
-
-  recentWeeklyMenus.forEach((wm, idx) => {
-    const times = ["2 jam lalu", "5 jam lalu", "2 hari lalu"];
-    const dateStr = new Date(wm.weekStartDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-    activities.push({
-      text: `Menu mingguan pekan ${dateStr} dipublikasikan: ${wm.recipe.name}`,
-      time: times[idx] || "2 hari lalu",
-      icon: "CalendarIcon",
-    });
-  });
-
-  const finalActivities = activities.slice(0, 5);
-
-  return {
-    data: { activities: finalActivities },
-    status: 200,
   };
 }
 

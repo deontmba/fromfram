@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma, TransactionStatus } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { verifyAdminRequest as verifyAdmin } from '@/lib/auth';
 
@@ -18,10 +19,11 @@ export async function GET(req: NextRequest) {
     const limit = Math.max(1, parseInt(searchParams.get('limit') || '5', 10));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    const where: Prisma.TransactionLedgerWhereInput = {};
 
-    if (status !== 'all') {
-      where.status = status;
+    // An unknown status used to reach Prisma and fail with a 500; it is now ignored like 'all'.
+    if ((Object.values(TransactionStatus) as string[]).includes(status)) {
+      where.status = status as TransactionStatus;
     }
 
     if (search) {

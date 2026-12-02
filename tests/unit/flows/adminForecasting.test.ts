@@ -1,10 +1,12 @@
-// Env must be set before the controller loads: URL and headers are computed at module load.
+// URL and headers are read from env on every call.
 process.env.FORECAST_SERVICE_URL = 'http://forecast.test';
 process.env.FORECAST_INTERNAL_KEY = 'secret-key';
 
 const mockPrisma: any = {
   user: { findUnique: jest.fn() },
-  farmerPurchaseOrder: { findUnique: jest.fn(), updateMany: jest.fn() },
+  farmerPurchaseOrder: { findUnique: jest.fn(), updateMany: jest.fn(), update: jest.fn(), upsert: jest.fn() },
+  farmer: { upsert: jest.fn() },
+  demandForecastLog: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
   ingredient: { update: jest.fn() },
   ingredientLedger: { create: jest.fn() },
   $transaction: jest.fn(),
@@ -12,7 +14,7 @@ const mockPrisma: any = {
 jest.mock('@/lib/prisma', () => ({ __esModule: true, default: mockPrisma, prisma: mockPrisma }));
 jest.mock('@/lib/session', () => ({ getSessionUserId: jest.fn() })); // jose is ESM-only under jest
 
-import { fulfillPO, generateForecast, updateActualUsage } from '@/controllers/forecastingController';
+import { cancelPO, confirmPO, fulfillPO, generateForecast, updateActualUsage } from '@/controllers/forecastingController';
 
 const PO = {
   id: 'po-abcdef123456',
@@ -117,16 +119,13 @@ describe('fulfillPO', () => {
 describe('forecast service calls carry X-Internal-Key', () => {
   const ok = (body: unknown) => ({ ok: true, json: async () => body, text: async () => '' });
 
-  it('generateForecast posts to the configured URL with the key on both calls', async () => {
+  it('generateForecast posts once to the configured URL with the key', async () => {
     mockFetch.mockResolvedValue(ok({ items: [] }));
     const r: any = await generateForecast('a', '2026-11-09');
     expect(r.status).toBe(200);
-    expect(mockFetch).toHaveBeenCalledTimes(2);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0][0]).toBe('http://forecast.test/forecast');
-    expect(mockFetch.mock.calls[1][0]).toBe('http://forecast.test/forecast/save');
-    for (const [, init] of mockFetch.mock.calls) {
-      expect(init.headers).toEqual({ 'Content-Type': 'application/json', 'X-Internal-Key': 'secret-key' });
-    }
+    expect(mockFetch.mock.calls[0][1].headers).toEqual({ 'Content-Type': 'application/json', 'X-Internal-Key': 'secret-key' });
   });
 
   it('updateActualUsage sends the key', async () => {
@@ -159,10 +158,103 @@ describe('forecast service calls carry X-Internal-Key', () => {
     expect(((await updateActualUsage('a', 'w', 'i', 1)) as any).status).toBe(503);
   });
 
-  it('a failed auto-save does not fail the forecast', async () => {
-    mockFetch.mockResolvedValueOnce(ok({ x: 1 })).mockRejectedValueOnce(new Error('save down'));
-    const r: any = await generateForecast('a', 'w');
-    expect(r).toEqual({ data: { x: 1 }, status: 200 });
+  it('a failed save of one row does not fail the forecast', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const body = { active_user_count: 1, forecasts: [{ ingredient_id: 'ing1', predicted_qty_kg: 2 }] };
+    mockFetch.mockResolvedValue(ok(body));
+    mockPrisma.farmer.upsert.mockRejectedValue(new Error('db down'));
+    const r: any = await generateForecast('a', '2026-11-09');
+    expect(r).toEqual({ data: body, status: 200 });
+  });
+});
+
+describe('generateForecast saves the run (single write path)', () => {
+  const WEEK = '2026-11-09';
+  const row = {
+    ingredient_id: 'ing1', farmer_id: 'f1', farmer_name: 'Pak Budi', farmer_region: 'Bandung',
+    predicted_qty_kg: 4, gross_demand_kg: 9, current_stock_kg: 5, confidence_score: 0.8, price_per_kg: 1000,
+  };
+  const poKey = { farmerId: 'f1', ingredientId: 'ing1', weekStartDate: new Date(WEEK) };
+
+  beforeEach(() => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ active_user_count: 7, forecasts: [row] }) });
+    mockPrisma.farmer.upsert.mockResolvedValue({}); // clearAllMocks keeps the rejection set by an earlier test
+    mockPrisma.demandForecastLog.findFirst.mockResolvedValue(null);
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue(null);
+  });
+
+  it('upserts the farmer, logs the forecast and creates a DRAFT PO', async () => {
+    expect(((await generateForecast('a', WEEK)) as any).status).toBe(200);
+    expect(mockPrisma.farmer.upsert.mock.calls[0][0].where).toEqual({ id: 'f1' });
+    expect(mockPrisma.demandForecastLog.create.mock.calls[0][0].data).toMatchObject({
+      ingredientId: 'ing1', activeUserCount: 7, predictedQtyKg: 4, confidenceScore: 0.8,
+    });
+    const po = mockPrisma.farmerPurchaseOrder.upsert.mock.calls[0][0];
+    expect(po.where).toEqual({ farmerId_ingredientId_weekStartDate: poKey });
+    expect(po.create).toMatchObject({
+      ...poKey, status: 'DRAFT', orderedQtyKg: 4, totalPrice: 4000, grossForecastKg: 9, currentStockKg: 5,
+    });
+  });
+
+  it('updates an existing forecast log instead of adding a second one', async () => {
+    mockPrisma.demandForecastLog.findFirst.mockResolvedValue({ id: 'log1' });
+    await generateForecast('a', WEEK);
+    expect(mockPrisma.demandForecastLog.create).not.toHaveBeenCalled();
+    expect(mockPrisma.demandForecastLog.update.mock.calls[0][0].where).toEqual({ id: 'log1' });
+  });
+
+  it('refreshes a DRAFT PO', async () => {
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue({ status: 'DRAFT' });
+    await generateForecast('a', WEEK);
+    expect(mockPrisma.farmerPurchaseOrder.upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['CONFIRMED', 'FULFILLED', 'CANCELLED'])('never rewrites a %s PO', async (status) => {
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue({ status });
+    await generateForecast('a', WEEK);
+    expect(mockPrisma.farmerPurchaseOrder.upsert).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the ingredient id when the model sent no farmer', async () => {
+    mockFetch.mockResolvedValue({ ok: true, json: async () => ({ forecasts: [{ ingredient_id: 'ing9', predicted_qty_kg: 1 }] }) });
+    await generateForecast('a', WEEK);
+    expect(mockPrisma.farmer.upsert.mock.calls[0][0].create).toMatchObject({ id: 'ing9', name: 'Mitra Mandiri' });
+  });
+});
+
+describe('confirmPO / cancelPO status guards', () => {
+  it('confirms a DRAFT PO with the edited qty', async () => {
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue({ ...PO, status: 'DRAFT' });
+    mockPrisma.farmerPurchaseOrder.update.mockImplementation(({ data }: any) => data);
+    const r: any = await confirmPO('a', PO.id, 7);
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ status: 'CONFIRMED', orderedQtyKg: 7, totalPrice: 7000 });
+  });
+
+  it('reopens a CANCELLED PO', async () => {
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue({ ...PO, status: 'CANCELLED' });
+    mockPrisma.farmerPurchaseOrder.update.mockImplementation(({ data }: any) => data);
+    const r: any = await confirmPO('a', PO.id);
+    expect(r.status).toBe(200);
+    expect(r.data.status).toBe('CONFIRMED');
+  });
+
+  it.each(['CONFIRMED', 'FULFILLED'])('refuses to confirm a %s PO', async (status) => {
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue({ ...PO, status });
+    expect(((await confirmPO('a', PO.id)) as any).status).toBe(400);
+    expect(mockPrisma.farmerPurchaseOrder.update).not.toHaveBeenCalled();
+  });
+
+  it.each(['DRAFT', 'CONFIRMED'])('cancels a %s PO', async (status) => {
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue({ ...PO, status });
+    mockPrisma.farmerPurchaseOrder.update.mockResolvedValue({ ...PO, status: 'CANCELLED' });
+    expect(((await cancelPO('a', PO.id)) as any).status).toBe(200);
+  });
+
+  it.each(['FULFILLED', 'CANCELLED'])('refuses to cancel a %s PO (stock already counted)', async (status) => {
+    mockPrisma.farmerPurchaseOrder.findUnique.mockResolvedValue({ ...PO, status });
+    expect(((await cancelPO('a', PO.id)) as any).status).toBe(400);
+    expect(mockPrisma.farmerPurchaseOrder.update).not.toHaveBeenCalled();
   });
 });
 
@@ -170,11 +262,12 @@ describe('FORECAST_INTERNAL_KEY missing', () => {
   it('sends an empty key header rather than crashing', async () => {
     const saved = process.env.FORECAST_INTERNAL_KEY;
     delete process.env.FORECAST_INTERNAL_KEY;
-    let mod: any;
-    jest.isolateModules(() => { mod = require('@/controllers/forecastingController'); });
-    process.env.FORECAST_INTERNAL_KEY = saved;
-    mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
-    await mod.updateActualUsage('a', 'w', 'i', 1);
-    expect(mockFetch.mock.calls[0][1].headers['X-Internal-Key']).toBe('');
+    try {
+      mockFetch.mockResolvedValue({ ok: true, json: async () => ({}) });
+      await updateActualUsage('a', 'w', 'i', 1);
+      expect(mockFetch.mock.calls[0][1].headers['X-Internal-Key']).toBe('');
+    } finally {
+      process.env.FORECAST_INTERNAL_KEY = saved;
+    }
   });
 });

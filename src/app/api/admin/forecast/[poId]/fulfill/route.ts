@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionUserId } from '@/lib/session';
+import { getAuthErrorResponse, getSessionUserId } from '@/lib/session';
 import { fulfillPO } from '@/controllers/forecastingController';
 
 export async function POST(
@@ -7,9 +7,7 @@ export async function POST(
   { params }: { params: Promise<{ poId: string }> }
 ) {
   const session = await getSessionUserId(req);
-  if ('error' in session) {
-    return NextResponse.json({ error: session.error }, { status: 401 });
-  }
+  if ('error' in session) return getAuthErrorResponse(session.error);
 
   const { poId } = await params;
 

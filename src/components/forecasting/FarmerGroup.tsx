@@ -1,47 +1,20 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { ChevronDown, ChevronUp, MapPin } from 'lucide-react';
 import { IngredientRow } from './IngredientRow';
 import styles from '../operations/role-portal-screen.module.css';
-
-type POStatus = 'DRAFT' | 'CONFIRMED' | 'FULFILLED';
-
-interface PurchaseOrder {
-  id: string | number;
-  status: POStatus;
-  totalPrice: number;
-  [key: string]: any; // field lain (nama bahan, harga/kg, dll.) tetap diizinkan
-}
-
-interface Farmer {
-  name: string;
-  [key: string]: any;
-}
-
-interface FarmerGroupData {
-  farmer: Farmer;
-  purchaseOrders: PurchaseOrder[];
-  regionName?: string;
-}
+import type { ForecastPurchaseOrder, ForecastRegionGroup } from './types';
+import { formatRupiah } from '@/lib/format';
 
 interface FarmerGroupProps {
-  farmerData: FarmerGroupData;
-  onConfirm: (item: any) => void;
-  onCancel: (item: any) => void;
-  onOpenFulfill?: (item: any) => void;
+  farmerData: ForecastRegionGroup;
+  onConfirm: (poId: string, orderedQtyKg: number) => Promise<void>;
+  onOpenFulfill?: (item: ForecastPurchaseOrder) => void;
   expandOverride?: boolean | null;
 }
-
-const formatCurrency = (val: number): string =>
-  new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-  }).format(val);
 
 export function FarmerGroup({
   farmerData,
   onConfirm,
-  onCancel,
   onOpenFulfill,
   expandOverride,
 }: FarmerGroupProps) {
@@ -116,7 +89,7 @@ export function FarmerGroup({
               whiteSpace: 'nowrap',
             }}
           >
-            {formatCurrency(subtotal)}
+            {formatRupiah(subtotal)}
           </span>
           {open ? (
             <ChevronUp size={16} aria-hidden="true" style={{ color: 'var(--muted)', flexShrink: 0 }} />
@@ -159,8 +132,7 @@ export function FarmerGroup({
                     key={po.id}
                     item={po}
                     onConfirm={onConfirm}
-                    onCancel={onCancel}
-                    onOpenFulfill={(item: any) => onOpenFulfill?.({ ...item, farmer })}
+                    onOpenFulfill={(item) => onOpenFulfill?.({ ...item, farmer })}
                   />
                 ))}
               </tbody>
@@ -168,7 +140,7 @@ export function FarmerGroup({
           </div>
 
           <div className={styles.groupFoot}>
-            Subtotal Pengadaan {titleText}: <strong>{formatCurrency(subtotal)}</strong>
+            Subtotal Pengadaan {titleText}: <strong>{formatRupiah(subtotal)}</strong>
           </div>
         </>
       )}

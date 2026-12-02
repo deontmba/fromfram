@@ -11,6 +11,7 @@ import {
 } from "@/components/subscription/subscription-service";
 import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import { CheckoutLayout, primaryButtonClass, secondaryButtonClass } from "@/components/subscription/checkout-layout";
+import { formatRupiah } from "@/lib/format";
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */
@@ -91,14 +92,6 @@ function calculatePrice(basePrice: number, servings: number): number {
   return basePrice + (servings - 1) * 0.65 * basePrice;
 }
 
-function formatRupiah(amount: number): string {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
 function getSavingsLabel(plan: DurationPlan, servings: number): string {
   const price = calculatePrice(plan.basePrice, servings);
   if (plan.id === "weekly") {
@@ -163,7 +156,8 @@ export function SelectPlanScreen() {
         const res = await fetch("/api/profile", { cache: "no-store" });
         if (!res.ok) return;
 
-        const json = (await res.json().catch(() => null)) as Record<string, any> | null;
+        type ProfileUser = { personalization?: { goals?: string[]; dietaryPrefs?: string[] } };
+        const json = (await res.json().catch(() => null)) as { user?: ProfileUser; data?: ProfileUser } | null;
         const user = json?.user ?? json?.data;
         if (!user || cancelled) return;
 

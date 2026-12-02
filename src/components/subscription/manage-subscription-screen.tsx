@@ -6,7 +6,6 @@ import { X } from "lucide-react";
 import { CustomerPage } from "@/components/ui/customer-page";
 import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import {
-  createPreviewSubscriptionViewModel,
   type FeedbackState,
   getErrorMessage,
   mapSubscriptionResponseToViewModel,

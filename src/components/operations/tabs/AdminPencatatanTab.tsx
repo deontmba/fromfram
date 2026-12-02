@@ -5,10 +5,8 @@ import { CircleCheck, Clock, Download, FileText, Package, TriangleAlert, Weight,
 import * as XLSX from "xlsx";
 import { PageHeader } from "../portal-shell";
 import styles from "../role-portal-screen.module.css";
-
-function clsx(...tokens: Array<string | false | null | undefined>) {
-  return tokens.filter(Boolean).join(" ");
-}
+import { clsx } from "@/lib/clsx";
+import { formatRupiah } from "@/lib/format";
 
 type TabType = "transactions" | "ingredients";
 
@@ -20,7 +18,7 @@ type TransactionLedgerItem = {
   status: string;
   paymentMethod: string;
   createdAt: string;
-  metadata?: any;
+  metadata?: { planType?: string } | null;
   user?: {
     id: string;
     name: string;
@@ -81,9 +79,6 @@ const ING_STATUS: Record<string, { label: string; className: string }> = {
   PREPARING: { label: "Menunggu", className: styles.tagAmber },
   SHIPPED: { label: "Dikirim", className: styles.tagBlue },
 };
-
-const formatRupiah = (n: number) =>
-  new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 
 function getSubscriptionLabel(tx: TransactionLedgerItem) {
   const plan = tx.metadata?.planType || tx.user?.subscriptions?.[0]?.planType;

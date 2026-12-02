@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { prismaErrorCode } from '@/lib/errors';
 import { NextResponse } from 'next/server';
 import { SubscriptionStatus } from '@prisma/client';
 import { AddAddressInput, UpdateProfileInput, UpdateHealthInput } from '@/schemas';
@@ -460,7 +461,7 @@ export const manageAddress = {
       return NextResponse.json({ status: 'success', message: 'Alamat berhasil dihapus' });
     } catch (error) {
       // Delivery.addressId has no onDelete: an address used by a past delivery cannot be removed.
-      if ((error as { code?: string })?.code === 'P2003') {
+      if (prismaErrorCode(error) === 'P2003') {
         return NextResponse.json(
           { message: 'Alamat sudah dipakai untuk pengiriman dan tidak bisa dihapus.' },
           { status: 409 }

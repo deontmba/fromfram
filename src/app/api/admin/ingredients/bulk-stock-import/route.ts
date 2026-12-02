@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { verifyAdminRequest as verifyAdmin } from '@/lib/auth';
+import { errorMessage } from '@/lib/errors';
+import { adminLedgerCodes, stockLedgerStatus } from '@/lib/ingredientLedger';
 
 
 export type BulkImportRow = {
@@ -82,7 +84,6 @@ export async function POST(req: NextRequest) {
           }
 
           // Stock is replaced, so record the change in the ledger in the same transaction.
-          const suffix = crypto.randomUUID().slice(0, 8).toUpperCase();
           const deltaKg = stockKg - existing.stockKg;
           await prisma.$transaction([
             prisma.ingredient.update({
@@ -93,9 +94,8 @@ export async function POST(req: NextRequest) {
               data: {
                 ingredientId: existing.id,
                 sourceType: 'ADMIN_EDIT',
-                status: deltaKg >= 0 ? 'COMPLETED' : 'SIAP_PAKAI',
-                code: `#BB-2026-${suffix}`,
-                referenceCode: `TIK/IMPORT/${suffix}`,
+                status: stockLedgerStatus(deltaKg),
+                ...adminLedgerCodes('IMPORT'),
                 adminUserId: auth.userId,
                 qtyChangeKg: deltaKg,
                 stockBeforeKg: existing.stockKg,
@@ -128,11 +128,11 @@ export async function POST(req: NextRequest) {
             message: `Bahan baku baru ditambahkan (Stok: ${stockKg} kg, Harga: Rp ${pricePerKg.toLocaleString('id-ID')})`,
           });
         }
-      } catch (rowErr: any) {
+      } catch (rowErr) {
         results.push({
           name: rawName,
           status: 'invalid',
-          message: rowErr.message || 'Gagal menyimpan ke database.',
+          message: errorMessage(rowErr, 'Gagal menyimpan ke database.'),
         });
       }
     }

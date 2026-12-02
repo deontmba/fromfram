@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { verifyAdminRequest as verifyAdmin } from '@/lib/auth';
 
@@ -18,36 +19,42 @@ export async function GET(req: NextRequest) {
     const limit = Math.max(1, parseInt(searchParams.get('limit') || '5', 10));
     const skip = (page - 1) * limit;
 
-    const where: any = {};
+    // Filter and search are ANDed: both may use OR, and the search must not replace the filter.
+    const conditions: Prisma.IngredientLedgerWhereInput[] = [];
 
     if (filter === 'inbound') {
-      where.OR = [
-        { sourceType: 'PO_FULFILLMENT' },
-        { AND: [{ sourceType: 'ADMIN_EDIT' }, { qtyChangeKg: { gt: 0 } }] },
-      ];
+      conditions.push({
+        OR: [
+          { sourceType: 'PO_FULFILLMENT' },
+          { AND: [{ sourceType: 'ADMIN_EDIT' }, { qtyChangeKg: { gt: 0 } }] },
+        ],
+      });
     } else if (filter === 'outbound') {
-      where.OR = [
-        { sourceType: 'USER_PURCHASE' },
-        { AND: [{ sourceType: 'ADMIN_EDIT' }, { qtyChangeKg: { lt: 0 } }] },
-      ];
+      conditions.push({
+        OR: [
+          { sourceType: 'USER_PURCHASE' },
+          { AND: [{ sourceType: 'ADMIN_EDIT' }, { qtyChangeKg: { lt: 0 } }] },
+        ],
+      });
     } else if (filter === 'qc') {
-      where.status = 'MENUNGGU_DIKONFIRMASI';
+      conditions.push({ status: 'MENUNGGU_DIKONFIRMASI' });
     } else if (filter === 'adjust') {
-      where.sourceType = 'ADMIN_EDIT';
+      conditions.push({ sourceType: 'ADMIN_EDIT' });
     }
 
     if (search) {
-      where.OR = [
+      conditions.push({ OR: [
         { code: { contains: search, mode: 'insensitive' } },
         { referenceCode: { contains: search, mode: 'insensitive' } },
         { notes: { contains: search, mode: 'insensitive' } },
         { menuName: { contains: search, mode: 'insensitive' } },
         { ingredient: { name: { contains: search, mode: 'insensitive' } } },
         { ingredient: { supplierName: { contains: search, mode: 'insensitive' } } },
-      ];
+      ] });
     }
+    const where: Prisma.IngredientLedgerWhereInput = conditions.length ? { AND: conditions } : {};
 
-    const [total, ledgers, totalIngredients, totalStockResult] = await Promise.all([
+    const [total, ledgers, totalStockResult] = await Promise.all([
       prisma.ingredientLedger.count({ where }),
       prisma.ingredientLedger.findMany({
         where,
@@ -60,7 +67,6 @@ export async function GET(req: NextRequest) {
         skip,
         take: limit,
       }),
-      prisma.ingredient.count(),
       prisma.ingredient.aggregate({
         _sum: { stockKg: true },
       }),

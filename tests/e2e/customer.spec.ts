@@ -141,7 +141,6 @@ test.describe('Customer UI Flows (Black Box Testing)', () => {
       await page.goto('/subscription/payment');
       
       const qrImage = page.locator('img[alt*="QR"], img[src*="qris"], canvas');
-      const transactionId = page.locator('.transaction-id, text=TX-');
       
       // Kami melompatkan asersi keras jika halaman pembayaran dibatasi oleh sesi user
       const isPresent = await qrImage.count() > 0;
@@ -167,7 +166,6 @@ test.describe('Customer UI Flows (Black Box Testing)', () => {
     test('should load calorie counter bar and reflect changes when selecting different recipes', async ({ page }) => {
       await page.goto('/subscription/weekly-menu');
       
-      const calorieCounter = page.locator('.calorie-bar, .calorie-count, #calorie-total');
       const recipeCard = page.locator('.recipe-card, .menu-item');
       
       if (await recipeCard.count() > 0) {

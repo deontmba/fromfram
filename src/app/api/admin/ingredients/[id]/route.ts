@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { verifyAdminRequest as verifyAdmin } from '@/lib/auth';
+import { prismaErrorCode } from '@/lib/errors';
+import { adminLedgerCodes, stockLedgerStatus, stockReference } from '@/lib/ingredientLedger';
 
 
 // PATCH /api/admin/ingredients/[id] - Edit bahan baku dari Dashboard Admin
@@ -51,10 +53,6 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     // Otomatis catat di IngredientLedger jika ada perubahan dari Admin di Dashboard Bahan Baku
     const deltaKg = stockKg !== undefined ? ((data.stockKg as number) - existing.stockKg) : 0;
     const isStockChanged = Math.abs(deltaKg) > 0.0001;
-    const randomSuffix = crypto.randomUUID().slice(0, 8).toUpperCase(); // unique code column: 4 random digits collided
-    const code = `#BB-2026-${String(randomSuffix).padStart(4, '0')}`;
-    const refCode = deltaKg >= 0 ? `TIK/IN/${randomSuffix}` : `TIK/OUT/${randomSuffix}`;
-    const status = deltaKg >= 0 ? 'COMPLETED' : 'SIAP_PAKAI';
 
     let notes = 'Pembaruan data bahan baku oleh Admin';
     if (isStockChanged) {
@@ -69,9 +67,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       data: {
         ingredientId: id,
         sourceType: 'ADMIN_EDIT',
-        status,
-        code,
-        referenceCode: refCode,
+        status: stockLedgerStatus(deltaKg),
+        ...adminLedgerCodes(stockReference(deltaKg)),
         adminUserId: auth.userId,
         qtyChangeKg: isStockChanged ? deltaKg : 0,
         stockBeforeKg: existing.stockKg,
@@ -83,11 +80,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     });
 
     return NextResponse.json({ data: ingredient });
-  } catch (error: any) {
-    if (error?.code === 'P2002') {
+  } catch (error) {
+    if (prismaErrorCode(error) === 'P2002') {
       return NextResponse.json({ error: 'Nama bahan baku sudah digunakan.' }, { status: 409 });
     }
-    if (error?.code === 'P2025') {
+    if (prismaErrorCode(error) === 'P2025') {
       return NextResponse.json({ error: 'Bahan baku tidak ditemukan.' }, { status: 404 });
     }
     console.error('[ADMIN INGREDIENT PATCH ERROR]', error);
@@ -129,11 +126,11 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
     await prisma.ingredient.delete({ where: { id } });
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    if (error?.code === 'P2025') {
+  } catch (error) {
+    if (prismaErrorCode(error) === 'P2025') {
       return NextResponse.json({ error: 'Bahan baku tidak ditemukan.' }, { status: 404 });
     }
-    if (error?.code === 'P2003') {
+    if (prismaErrorCode(error) === 'P2003') {
       return NextResponse.json({ error: 'Bahan baku masih terikat dengan data relasi lain, tidak bisa dihapus.' }, { status: 409 });
     }
     console.error('[ADMIN INGREDIENT DELETE ERROR]', error);

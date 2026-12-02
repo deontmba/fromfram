@@ -87,19 +87,6 @@ export async function applyTransactionStatus(transactionId: string, status: Tran
   return transaction;
 }
 
-export async function getAllTransactions(userId: string) {
-  try {
-    const transactions = await prisma.transaction.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' }
-    });
-    return { data: transactions, status: 200 };
-  } catch (error) {
-    console.error('[getAllTransactions Error]', error);
-    return { error: 'Gagal mengambil data transaksi', status: 500 };
-  }
-}
-
 export async function getTransactionStatus(userId: string, transactionId: string) {
   try {
     let transaction = await prisma.transaction.findFirst({

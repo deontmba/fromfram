@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { errorMessage } from "@/lib/errors";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -54,7 +55,7 @@ export type RecipeRow = {
   fiber?: number;
   sodium?: number;
   sugar?: number;
-  micronutrients?: Record<string, string> | any | null;
+  micronutrients?: Record<string, string> | null;
   servings: number;
   imageUrl: string | null;
   ingredients?: Array<{
@@ -363,11 +364,11 @@ export function useNutritionistData() {
           message: data.message || "Berhasil meng-generate menu otomatis.",
           weekStartDate: data.weekStartDate,
         };
-      } catch (err: any) {
+      } catch (err) {
         console.error("[useNutritionistData] autoGenerateMenu error:", err);
         return {
           success: false,
-          message: err.message || "Terjadi kesalahan koneksi saat meng-generate menu.",
+          message: errorMessage(err, "Terjadi kesalahan koneksi saat meng-generate menu."),
         };
       }
     },

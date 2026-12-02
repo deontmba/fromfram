@@ -2,9 +2,27 @@
 
 import { useEffect, useState } from "react";
 import { DeliveryScreen } from "@/components/delivery/delivery-screen";
+import type { ActiveDelivery, DeliveryTrackingViewModel } from "@/components/delivery/delivery-types";
+import { errorMessage } from "@/lib/errors";
+
+/** One delivery as /api/deliveries returns it: the raw status, without the UI tone. */
+type ApiDeliveryItem = Omit<ActiveDelivery, "statusTone"> & { status: string };
+
+type DeliveriesData = {
+  periodLabel?: string;
+  todayDelivery?: ApiDeliveryItem | null;
+  upcomingDeliveries?: ApiDeliveryItem[];
+  recentDeliveries?: ApiDeliveryItem[];
+  infoBullets?: string[];
+};
+
+function toActiveDelivery(d: ApiDeliveryItem): ActiveDelivery {
+  const statusTone = d.status === "SHIPPED" ? "active" : d.status === "DELIVERED" ? "completed" : "scheduled";
+  return { ...d, statusTone, menuName: d.menuName || "Menu belum tersedia" };
+}
 
 export default function DeliveryPage() {
-  const [delivery, setDelivery] = useState<any>(null);
+  const [delivery, setDelivery] = useState<DeliveryTrackingViewModel | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -24,8 +42,8 @@ export default function DeliveryPage() {
         const todayPayload = await todayRes.json();
 
         // Map the API responses into the expected view model
-        const deliveriesData = deliveriesPayload?.data || {};
-        const todayData = todayPayload?.data || {};
+        const deliveriesData: DeliveriesData = deliveriesPayload?.data || {};
+        const todayData: DeliveriesData = todayPayload?.data || {};
 
         const INFO_BULLETS: string[] = deliveriesData.infoBullets ?? [
           "Makan siang diantar sekitar pukul 11.30 WIB, makan malam sekitar pukul 17.30 WIB",
@@ -33,15 +51,9 @@ export default function DeliveryPage() {
           "Status berubah saat pesanan disiapkan, dibawa kurir, dan diterima",
         ];
 
-        const mapDeliveryToItem = (d: any) => {
-          if (!d) return null;
-          const statusTone = d.status === "SHIPPED" ? "active" : d.status === "DELIVERED" ? "completed" : "scheduled";
-          return { ...d, statusTone, menuName: d.menuName || "Menu belum tersedia" };
-        };
-
-        const todayDeliveryMapped = todayData.todayDelivery ? mapDeliveryToItem(todayData.todayDelivery) : null;
-        const upcomingMapped = (deliveriesData.upcomingDeliveries || []).map(mapDeliveryToItem);
-        const recentMapped = (deliveriesData.recentDeliveries || []).map(mapDeliveryToItem);
+        const todayDeliveryMapped = todayData.todayDelivery ? toActiveDelivery(todayData.todayDelivery) : null;
+        const upcomingMapped = (deliveriesData.upcomingDeliveries || []).map(toActiveDelivery);
+        const recentMapped = (deliveriesData.recentDeliveries || []).map(toActiveDelivery);
 
         setDelivery({
           periodLabel: deliveriesData.periodLabel || "Periode minggu ini",
@@ -52,8 +64,8 @@ export default function DeliveryPage() {
           emptyStateTitle: "Belum ada data pengiriman untuk minggu ini.",
           emptyStateDescription: "Pengiriman akan muncul setelah menu mingguan dikunci.",
         });
-      } catch (err: any) {
-        setError(err.message || "Gagal memuat data tracking pengiriman.");
+      } catch (err) {
+        setError(errorMessage(err, "Gagal memuat data tracking pengiriman."));
       } finally {
         setIsLoading(false);
       }
@@ -89,6 +101,8 @@ export default function DeliveryPage() {
       </main>
     );
   }
+
+  if (!delivery) return null;
 
   return <DeliveryScreen delivery={delivery} />;
 }

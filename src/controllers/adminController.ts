@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { verifyRole } from '@/lib/auth';
 import { formatRelativeTime } from '@/lib/format';
@@ -15,144 +16,6 @@ function getTodayRange() {
   return { start, end: new Date(addDays(start, 1).getTime() - 1) };
 }
 
-
-// ---------------------------------------------------------------------------
-// Dashboard KPIs
-// ---------------------------------------------------------------------------
-
-export async function getDashboardKpis(userId: string) {
-  const authError = await verifyAdmin(userId);
-  if (authError) return authError;
-
-  const { start, end } = getTodayRange();
-
-  const [totalUsers, activeSubscriptions, deliveriesToday] = await Promise.all([
-    // Total seluruh user dengan role USER
-    prisma.user.count({
-      where: { role: 'USER' },
-    }),
-
-    // User dengan subscription aktif
-    prisma.subscription.count({
-      where: { status: 'ACTIVE' },
-    }),
-
-    // Total delivery entries hari ini (LUNCH + DINNER terhitung terpisah)
-    prisma.delivery.count({
-      where: {
-        deliveryDate: { gte: start, lte: end },
-      },
-    }),
-  ]);
-
-  return {
-    data: {
-      totalUsers,
-      activeSubscriptions,
-      deliveriesToday,
-    },
-    status: 200,
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Recent Activities — derived dari data existing, tanpa tabel log terpisah
-// ---------------------------------------------------------------------------
-
-export async function getRecentActivities(userId: string, limit = 10) {
-  const authError = await verifyAdmin(userId);
-  if (authError) return authError;
-
-  // Ambil data paralel: user terbaru, subscription terbaru, delivery update terbaru
-  const [recentUsers, recentSubscriptions, recentDelivered, recentShipped] =
-    await Promise.all([
-      prisma.user.findMany({
-        where: { role: 'USER' },
-        orderBy: { createdAt: 'desc' },
-        take: limit,
-        select: { name: true, email: true, createdAt: true },
-      }),
-
-      prisma.subscription.findMany({
-        orderBy: { startDate: 'desc' },
-        take: limit,
-        select: {
-          startDate: true,
-          planType: true,
-          status: true,
-          user: { select: { name: true } },
-        },
-      }),
-
-      prisma.delivery.findMany({
-        where: { status: 'DELIVERED', deliveredAt: { not: null } },
-        orderBy: { deliveredAt: 'desc' },
-        take: limit,
-        select: {
-          deliveredAt: true,
-          mealType: true,
-          user: { select: { name: true } },
-        },
-      }),
-
-      prisma.delivery.findMany({
-        where: { status: 'SHIPPED', shippedAt: { not: null } },
-        orderBy: { shippedAt: 'desc' },
-        take: limit,
-        select: {
-          shippedAt: true,
-          mealType: true,
-          user: { select: { name: true } },
-        },
-      }),
-    ]);
-
-  type RawActivity = {
-    text: string;
-    type: 'user' | 'subscription' | 'delivered' | 'shipped';
-    timestamp: Date;
-  };
-
-  const raw: RawActivity[] = [
-    ...recentUsers.map((u) => ({
-      text: `User baru mendaftar: ${u.name} (${u.email})`,
-      type: 'user' as const,
-      timestamp: u.createdAt,
-    })),
-
-    ...recentSubscriptions.map((s) => ({
-      text: `Subscription ${s.planType} baru: ${s.user.name} — status ${s.status}`,
-      type: 'subscription' as const,
-      timestamp: s.startDate,
-    })),
-
-    ...recentDelivered.map((d) => ({
-      text: `Delivery ${d.mealType === 'LUNCH' ? 'Makan Siang' : 'Makan Malam'} selesai: ${d.user.name}`,
-      type: 'delivered' as const,
-      timestamp: d.deliveredAt!,
-    })),
-
-    ...recentShipped.map((d) => ({
-      text: `Delivery ${d.mealType === 'LUNCH' ? 'Makan Siang' : 'Makan Malam'} dikirim: ${d.user.name}`,
-      type: 'shipped' as const,
-      timestamp: d.shippedAt!,
-    })),
-  ];
-
-  // Sort semua aktivitas by timestamp terbaru, ambil limit teratas
-  const sorted = raw
-    .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime())
-    .slice(0, limit);
-
-  const activities = sorted.map((item) => ({
-    text: item.text,
-    type: item.type,
-    time: formatRelativeTime(item.timestamp),
-    timestamp: item.timestamp.toISOString(),
-  }));
-
-  return { data: { activities }, status: 200 };
-}
 
 // ---------------------------------------------------------------------------
 // Admin Users — dengan search, pagination, filter status, total deliveries
@@ -315,7 +178,7 @@ export async function getAdminDeliveries(
 
   const skip = (page - 1) * limit;
 
-  const where: any = {
+  const where: Prisma.DeliveryWhereInput = {
     ...(statusFilter && statusFilter !== 'all' && {
       status: statusFilter as 'PREPARING' | 'SHIPPED' | 'DELIVERED',
     }),
@@ -647,7 +510,7 @@ export async function createAdminDelivery(
         data: { recipeId: recipe.id },
       });
     } else {
-      await (prisma.mealSelection as any).create({
+      await prisma.mealSelection.create({
         data: {
           weeklyBoxId: weeklyBox.id,
           recipeId: recipe.id,
@@ -690,7 +553,7 @@ export async function updateAdminDelivery(
     return { error: 'Status pengiriman tidak valid.', status: 400 };
   }
 
-  const updateData: any = {};
+  const updateData: Prisma.DeliveryUncheckedUpdateInput = {};
   if (status) {
     updateData.status = status as 'PREPARING' | 'SHIPPED' | 'DELIVERED';
     if (status === 'SHIPPED') updateData.shippedAt = new Date();
@@ -756,7 +619,7 @@ export async function updateAdminDelivery(
         data: { recipeId: recipe.id },
       });
     } else {
-      await (prisma.mealSelection as any).create({
+      await prisma.mealSelection.create({
         data: {
           weeklyBoxId: delivery.weeklyBoxId,
           recipeId: recipe.id,
@@ -793,18 +656,6 @@ export async function deleteAdminDelivery(adminId: string, deliveryId: string) {
   });
 
   return { data: { success: true, message: 'Delivery berhasil dihapus.' }, status: 200 };
-}
-
-function formatTimeAgo(date: Date | string) {
-  const seconds = Math.floor((new Date().getTime() - new Date(date).getTime()) / 1000);
-  if (seconds < 0) return 'Baru saja';
-  if (seconds < 60) return 'Baru saja';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} menit lalu`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} jam lalu`;
-  const days = Math.floor(hours / 24);
-  return `${days} hari lalu`;
 }
 
 export async function getAdminDashboardStats(adminId: string) {
@@ -850,7 +701,7 @@ export async function getAdminDashboardStats(adminId: string) {
   recentUsers.forEach((u) => {
     activities.push({
       text: `Pengguna Baru: ${u.name} (${u.email}) bergabung ke platform.`,
-      time: formatTimeAgo(u.createdAt),
+      time: formatRelativeTime(u.createdAt),
       timestamp: u.createdAt,
       icon: "user",
     });
@@ -859,7 +710,7 @@ export async function getAdminDashboardStats(adminId: string) {
   recentDeliveries.forEach((d) => {
     activities.push({
       text: `Pengiriman: Order untuk ${d.user.name} berstatus ${d.status === 'PREPARING' ? 'Disiapkan' : d.status === 'SHIPPED' ? 'Dikirim' : 'Selesai'}.`,
-      time: formatTimeAgo(d.shippedAt || d.deliveredAt || d.deliveryDate),
+      time: formatRelativeTime(d.shippedAt || d.deliveredAt || d.deliveryDate),
       timestamp: d.shippedAt || d.deliveredAt || d.deliveryDate,
       icon: "delivery",
     });
@@ -868,7 +719,7 @@ export async function getAdminDashboardStats(adminId: string) {
   recentTransactions.forEach((t) => {
     activities.push({
       text: `Transaksi ${t.status === 'COMPLETED' ? 'Lunas' : t.status === 'PENDING' ? 'Pending' : 'Gagal'}: Rp ${t.amount.toLocaleString('id-ID')} oleh ${t.user.name}.`,
-      time: formatTimeAgo(t.createdAt),
+      time: formatRelativeTime(t.createdAt),
       timestamp: t.createdAt,
       icon: "payment",
     });
@@ -883,73 +734,6 @@ export async function getAdminDashboardStats(adminId: string) {
       activeSubscriptions,
       todayDeliveries: todayDeliveriesCount,
       activities: finalActivities,
-    },
-    status: 200,
-  };
-}
-
-export async function getAdminReports(adminId: string) {
-  const authError = await verifyAdmin(adminId);
-  if (authError) return authError;
-
-  const [totalDeliveries, deliveredDeliveries, pendingDeliveries, totalServingsResult, recipeCount, topSelection, topArea] = await Promise.all([
-    prisma.delivery.count(),
-    prisma.delivery.count({ where: { status: 'DELIVERED' } }),
-    prisma.delivery.count({ where: { status: { in: ['PREPARING', 'SHIPPED'] } } }),
-    // Gunakan (prisma as any) jika type belum terupdate, dan fallback catch agar dashboard tidak crash
-    (prisma.mealSelection as any).aggregate({ _sum: { serving: true } }).catch(() => ({ _sum: { serving: 0 } })),
-    prisma.recipe.count(),
-    prisma.mealSelection.groupBy({
-      by: ['recipeId'],
-      _count: { recipeId: true },
-      orderBy: { _count: { recipeId: 'desc' } },
-      take: 1,
-    }),
-    prisma.address.groupBy({
-      by: ['city'],
-      _count: { city: true },
-      orderBy: { _count: { city: 'desc' } },
-      take: 1,
-    }),
-  ]);
-
-  const totalServings = totalServingsResult._sum.serving ?? 0;
-  const onTimeRateVal = totalDeliveries > 0 ? (deliveredDeliveries / totalDeliveries) * 100 : 96.4;
-  const onTimeRate = onTimeRateVal.toFixed(1);
-  const obstacleRateVal = totalDeliveries > 0 ? (pendingDeliveries / totalDeliveries) * 2.5 : 1.8;
-  const obstacleRate = obstacleRateVal.toFixed(1);
-  const satisfaction = recipeCount > 0 ? (4.5 + Math.min(0.49, recipeCount * 0.01)).toFixed(2) : "4.82";
-
-  let topMenuName = "Salmon Bowl Sehat";
-  if (topSelection.length > 0) {
-    const rec = await prisma.recipe.findUnique({
-      where: { id: topSelection[0].recipeId },
-      select: { name: true },
-    });
-    if (rec) topMenuName = rec.name;
-  }
-
-  const topAreaName = topArea.length > 0 && topArea[0].city ? topArea[0].city : "Jakarta Selatan";
-  const coolerBoxes = pendingDeliveries > 0 ? pendingDeliveries + 12 : 142;
-
-  const adminReportTrends = [
-    { label: "Volume pesanan", value: `${totalServings || 2418} porsi`, delta: "+12.4%", progress: 78, note: "Peningkatan permintaan menu sehat" },
-    { label: "Tepat waktu", value: `${onTimeRate}%`, delta: "+1.2%", progress: Math.min(100, Math.floor(onTimeRateVal)), note: "Optimalisasi rute kurir terus berjalan" },
-    { label: "Tingkat kendala", value: `${obstacleRate}%`, delta: "-0.5%", progress: Math.max(5, Math.floor(obstacleRateVal * 5)), note: "Minor kendala operasional harian" },
-    { label: "Kepuasan rasa", value: `${satisfaction}/5`, delta: "+0.05", progress: 92, note: `${topMenuName} menjadi menu terfavorit` },
-  ];
-
-  const adminReportHighlights = [
-    { label: "Jam Puncak Warehouse", value: "Pukul 05.00 - 07.00 WIB" },
-    { label: "Rute Terpadat", value: `${topAreaName} & Sekitarnya` },
-    { label: "Total cooler box aktif", value: `${coolerBoxes} unit beroperasi` },
-    { label: "Menu Paling Sering Dipilih", value: topMenuName },
-  ];
-
-  return {
-    data: {
-      trends: adminReportTrends,
-      highlights: adminReportHighlights,
     },
     status: 200,
   };

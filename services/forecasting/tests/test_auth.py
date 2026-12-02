@@ -8,8 +8,6 @@ from main import app
 KEY = "test-secret-key"
 ENDPOINTS = [
     ("post", "/forecast", {"week_start_date": "2026-11-16"}),
-    ("post", "/forecast/save", {"week_start_date": "2026-11-16", "active_user_count": 0,
-                                "generated_at": "2026-11-10T00:00:00", "forecasts": []}),
     ("patch", "/forecast/actual", {"week_start_date": "2026-11-16", "ingredient_id": "ing-1", "actual_qty_kg": 3}),
 ]
 

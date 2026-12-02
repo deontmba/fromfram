@@ -1,7 +1,7 @@
-import React from 'react';
 import { CircleCheck, LoaderCircle, Sparkles } from 'lucide-react';
 import { PageHeader } from '../operations/portal-shell';
 import styles from '../operations/role-portal-screen.module.css';
+import type { ForecastRegionGroup } from './types';
 
 export function ForecastHeader({
   selectedWeek,
@@ -10,10 +10,17 @@ export function ForecastHeader({
   onGenerate,
   onConfirmAll,
   data
-}: any) {
-  const hasData = data && data.length > 0;
+}: {
+  selectedWeek: string;
+  setSelectedWeek: (week: string) => void;
+  isGenerating: boolean;
+  onGenerate: () => void;
+  onConfirmAll: () => void;
+  data: ForecastRegionGroup[];
+}) {
+  const hasData = data.length > 0;
   const allConfirmed = hasData
-    ? data.every((group: any) => group.purchaseOrders.every((po: any) => po.status !== 'DRAFT'))
+    ? data.every((group) => group.purchaseOrders.every((po) => po.status !== 'DRAFT'))
     : true;
 
   const handleConfirmAllClick = () => {

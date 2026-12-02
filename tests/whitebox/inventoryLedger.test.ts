@@ -3,20 +3,11 @@
  * Menguji logika perangkai alasan mutasi stok dan proteksi stok minus
  */
 
+import { adminLedgerCodes, formatAdjustStockNote, stockReference } from '@/lib/ingredientLedger';
+
 describe('White Box: Stock Adjustment & Mutation Ledger Logic', () => {
-  // Logika format string keterangan pada route adjust-stock
-  function formatLedgerNote(deltaKg: number, reasonCategory?: string, customNotes?: string) {
-    const reasonPrefix = reasonCategory ? `[${reasonCategory}] ` : '';
-    if (customNotes && customNotes.trim()) {
-      return `${reasonPrefix}${customNotes.trim()}`;
-    }
-    if (reasonCategory) {
-      return `${reasonPrefix}${deltaKg > 0 ? 'Penambahan stok' : 'Pengurangan stok'} (${deltaKg > 0 ? '+' : ''}${deltaKg.toFixed(2)} kg)`;
-    }
-    return deltaKg > 0
-      ? `Penambahan stok presisi oleh Admin (+${deltaKg.toFixed(2)} kg)`
-      : `Pengurangan stok presisi oleh Admin (${deltaKg.toFixed(2)} kg)`;
-  }
+  // Real formatter used by the adjust-stock route.
+  const formatLedgerNote = formatAdjustStockNote;
 
   describe('1. Alasan Mutasi & Notes Formatting', () => {
     it('memformat catatan dengan prefix kategori alasan jika admin memilih alasan rusak/busuk', () => {
@@ -70,8 +61,9 @@ describe('White Box: Stock Adjustment & Mutation Ledger Logic', () => {
   });
 
   describe('3. Ledger Audit Trail Code Generator', () => {
+    // Real code builder used by every admin stock route.
     function generateLedgerRefCode(deltaKg: number, randomSuffix: string) {
-      return deltaKg > 0 ? `TIK/IN/${randomSuffix}` : `TIK/OUT/${randomSuffix}`;
+      return adminLedgerCodes(stockReference(deltaKg), randomSuffix).referenceCode;
     }
 
     it('memberikan kode referensi TIK/IN untuk penambahan stok', () => {

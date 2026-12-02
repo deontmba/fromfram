@@ -1,9 +1,9 @@
-import type { Config } from 'jest';
-
-const config: Config = {
+// Plain JS so Jest needs no ts-node to read its config.
+/** @type {import('jest').Config} */
+const config = {
   preset: 'ts-jest',
   testEnvironment: 'node',
-  testMatch: ['**/tests/whitebox/**/*.test.ts'],
+  testMatch: ['**/tests/unit/**/*.test.ts'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
@@ -13,7 +13,7 @@ const config: Config = {
   transformIgnorePatterns: [
     '/node_modules/(?!jose|@prisma)/',
   ],
-  setupFiles: ['dotenv/config'],
+  setupFiles: ['dotenv/config', '<rootDir>/tests/unit/guard-test-db.ts'],
 };
 
-export default config;
+module.exports = config;

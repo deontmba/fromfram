@@ -53,4 +53,9 @@ __pycache__/
 
 
 /playwright-report/
+/playwright-report-blackbox/
 /test-results/
+
+# local agent skills (installed per developer)
+/.agents/
+/skills-lock.json
