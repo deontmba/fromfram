@@ -68,6 +68,21 @@ enum POStatus {
   CANCELLED
 }
 
+enum LedgerSourceType {
+  ADMIN_EDIT
+  USER_PURCHASE
+  PO_FULFILLMENT
+}
+
+enum IngredientLedgerStatus {
+  COMPLETED
+  SIAP_PAKAI
+  MENUNGGU_DIKONFIRMASI
+  PREPARING
+  SHIPPED
+  DELIVERED
+}
+
 // --- MODELS ---
 
 model User {
@@ -95,6 +110,10 @@ model User {
   verificationTokens       VerificationToken[]
   passwordResetTokens      PasswordResetToken[]
   personalization          UserPersonalization?
+  ingredientLedgerAdmin    IngredientLedger[]   @relation("AdminIngredientEdits")
+  ingredientLedgerUser     IngredientLedger[]   @relation("UserIngredientPurchases")
+  transactionLedgers       TransactionLedger[]
+  addressSchedules         AddressSchedule[]
 }
 
 model PasswordResetToken {
@@ -164,6 +183,7 @@ model Address {
 
   user          User       @relation(fields: [userId], references: [id])
   deliveries    Delivery[]
+  addressSchedules AddressSchedule[]
 }
 
 model Goal {
@@ -201,6 +221,7 @@ model Transaction {
   createdAt DateTime          @default(now())
 
   user      User              @relation(fields: [userId], references: [id])
+  ledgers   TransactionLedger[]
 }
 
 model Recipe {
@@ -210,6 +231,12 @@ model Recipe {
   description     String             @db.Text
   calories        Int
   protein         Float
+  carbs           Float              @default(0)
+  fat             Float              @default(0)
+  fiber           Float              @default(0)
+  sodium          Float              @default(0)
+  sugar           Float              @default(0)
+  micronutrients  Json?
   servings        Int
   imageUrl        String?
   createdAt       DateTime           @default(now())
@@ -238,6 +265,7 @@ model Ingredient {
   farmerSupplyItems    FarmerSupplyItem[]
   farmerPurchaseOrders FarmerPurchaseOrder[]
   demandForecastLogs   DemandForecastLog[]
+  ingredientLedgers    IngredientLedger[]
 }
 
 model RecipeIngredient {
@@ -277,6 +305,7 @@ model WeeklyBox {
   user              User            @relation(fields: [userId], references: [id])
   mealSelections    MealSelection[]
   deliveries        Delivery[]
+  ingredientLedgers IngredientLedger[]
 
   @@unique([userId, weekStartDate])
 }
@@ -353,10 +382,13 @@ model FarmerPurchaseOrder {
   confidenceScore Float?
   notes           String?
   confirmedAt     DateTime?
+  grossForecastKg Float?     // Total kebutuhan katering sebelum dipotong stok
+  currentStockKg  Float?     // Sisa stok riil di gudang saat PO dibuat
   createdAt       DateTime   @default(now())
 
   farmer          Farmer     @relation(fields: [farmerId], references: [id])
   ingredient      Ingredient @relation(fields: [ingredientId], references: [id])
+  ledgers         IngredientLedger[]
 
   @@unique([farmerId, ingredientId, weekStartDate])
 }
@@ -373,4 +405,73 @@ model DemandForecastLog {
   createdAt       DateTime   @default(now())
 
   ingredient      Ingredient @relation(fields: [ingredientId], references: [id])
+}
+
+model IngredientLedger {
+  id                String                 @id @default(cuid())
+  ingredientId      String
+  sourceType        LedgerSourceType
+  status            IngredientLedgerStatus @default(COMPLETED)
+  code              String?                @unique
+  referenceCode     String?
+
+  adminUserId       String?
+  qtyChangeKg       Float?
+  stockBeforeKg     Float?
+  stockAfterKg      Float?
+
+  userId            String?
+  weeklyBoxId       String?
+  mealSelectionId   String?
+  qtyUsedKg         Float?
+  menuName          String?
+
+  purchaseOrderId   String?
+
+  notes             String?
+  createdAt         DateTime               @default(now())
+
+  ingredient        Ingredient             @relation(fields: [ingredientId], references: [id])
+  adminUser         User?                  @relation("AdminIngredientEdits", fields: [adminUserId], references: [id])
+  user              User?                  @relation("UserIngredientPurchases", fields: [userId], references: [id])
+  weeklyBox         WeeklyBox?             @relation(fields: [weeklyBoxId], references: [id])
+  purchaseOrder     FarmerPurchaseOrder?   @relation(fields: [purchaseOrderId], references: [id])
+
+  @@index([ingredientId])
+  @@index([sourceType])
+  @@index([createdAt])
+}
+
+model TransactionLedger {
+  id             String            @id @default(cuid())
+  transactionId  String
+  userId         String
+  amount         Float
+  status         TransactionStatus
+  paymentMethod  String            @default("QRIS")
+  code           String?           @unique
+  referenceCode  String?
+  metadata       Json?
+  createdAt      DateTime          @default(now())
+
+  transaction    Transaction       @relation(fields: [transactionId], references: [id])
+  user           User              @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([createdAt])
+}
+model AddressSchedule {
+  id        String    @id @default(cuid())
+  userId    String
+  dayOfWeek DayOfWeek
+  mealType  MealType
+  addressId String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address   Address   @relation(fields: [addressId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dayOfWeek, mealType])
+  @@index([userId])
 }

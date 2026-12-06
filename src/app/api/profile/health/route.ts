@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest } from 'next/server';
 import { getSessionUserId, getAuthErrorResponse } from '@/lib/session';
 import { getHealthProfile, updateHealthProfile } from '@/controllers/profileController';
 import { validate } from '@/lib/validate';

@@ -1,3 +1,5 @@
+import { formatRupiah } from "@/lib/format";
+
 export type SubscriptionPlanKey = "weekly" | "monthly" | "yearly";
 
 export type SubscriptionStatusKey = "active" | "paused" | "cancelled" | "unpaid" | "unknown";
@@ -183,14 +185,6 @@ function getStatusLabel(status: SubscriptionStatusKey) {
   return "BELUM AKTIF";
 }
 
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
 export function formatDateLabel(value: unknown, fallback = "Belum tersedia") {
   if (typeof value !== "string" && !(value instanceof Date)) {
     return fallback;
@@ -346,29 +340,6 @@ function extractSkippableWeeklyBoxId(record: Record<string, unknown>) {
   return null;
 }
 
-export function createPreviewSubscriptionViewModel(): ManageSubscriptionViewModel {
-  const planOption = getPlanOption(DEFAULT_PREVIEW_PLAN);
-
-  return {
-    id: null,
-    planKey: DEFAULT_PREVIEW_PLAN,
-    planLabel: `Belum ada plan`,
-    priceLabel: "Rp 0",
-    billingLabel: "",
-    status: "unknown",
-    statusLabel: "BELUM AKTIF",
-    servingCount: DEFAULT_PREVIEW_SERVINGS,
-    servingLabel: `—`,
-    startDateLabel: "Belum tersedia",
-    nextBillingLabel: "Belum tersedia",
-    shippingAddressLabel: "Alamat belum tersedia",
-    shippingAddressMissing: true,
-    pausedUntilLabel: null,
-    skippableWeeklyBoxId: null,
-    isPreview: true,
-  };
-}
-
 export function mapSubscriptionResponseToViewModel(payload: unknown): ManageSubscriptionViewModel {
   const record = unwrapSubscriptionPayload(payload);
   const inferredPlanKey =
@@ -422,8 +393,8 @@ export function mapSubscriptionResponseToViewModel(payload: unknown): ManageSubs
   return {
     id: pickString(record.id),
     planKey: inferredPlanKey,
-    planLabel: pickString(record.planLabel, record.planName) ?? `${planOption.title} Plan`,
-    priceLabel: formattedPrice ? formatCurrency(formattedPrice) : planOption.priceLabel,
+    planLabel: pickString(record.planLabel, record.planName) ?? `Paket ${planOption.title}`,
+    priceLabel: formattedPrice ? formatRupiah(formattedPrice) : planOption.priceLabel,
     billingLabel: planOption.billingLabel,
     status,
     statusLabel: getStatusLabel(status),

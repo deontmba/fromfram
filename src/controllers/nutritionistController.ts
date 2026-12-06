@@ -1,4 +1,5 @@
 import prisma from '@/lib/prisma';
+import { Prisma } from '@prisma/client';
 import { getEndOfWeek, getStartOfWeek } from '@/lib/week';
 import { CreateRecipeInput, UpdateRecipeInput } from '@/schemas';
 import { verifyRole } from '@/lib/auth';
@@ -37,8 +38,9 @@ export async function getNutritionistActivities(userId: string) {
 
   const [recentRecipes, recentMenus] = await Promise.all([
     prisma.recipe.findMany({
-      orderBy: { id: 'desc' },
+      orderBy: { createdAt: 'desc' },
       take: 5,
+      select: { name: true, createdAt: true },
     }),
     prisma.weeklyMenu.findMany({
       include: { recipe: { select: { name: true } } },
@@ -53,7 +55,7 @@ export async function getNutritionistActivities(userId: string) {
     activities.push({
       type: 'recipe',
       text: `Resep ditambahkan: ${recipe.name}`,
-      time: new Date().toISOString(),
+      time: recipe.createdAt.toISOString(),
     });
   }
 
@@ -88,6 +90,12 @@ export async function getNutritionistRecipes(userId: string) {
       description: true,
       calories: true,
       protein: true,
+      carbs: true,
+      fat: true,
+      fiber: true,
+      sodium: true,
+      sugar: true,
+      micronutrients: true,
       servings: true,
       imageUrl: true,
       ingredients: {
@@ -114,6 +122,12 @@ export async function getNutritionistRecipeById(userId: string, recipeId: string
       description: true,
       calories: true,
       protein: true,
+      carbs: true,
+      fat: true,
+      fiber: true,
+      sodium: true,
+      sugar: true,
+      micronutrients: true,
       servings: true,
       imageUrl: true,
       ingredients: {
@@ -133,7 +147,21 @@ export async function createNutritionistRecipe(userId: string, input: CreateReci
   const authError = await verifyNutritionist(userId);
   if (authError) return authError;
 
-  const { name, description, calories, protein, servings, imageUrl, ingredients } = input;
+  const {
+    name,
+    description,
+    calories,
+    protein,
+    carbs,
+    fat,
+    fiber,
+    sodium,
+    sugar,
+    micronutrients,
+    servings,
+    imageUrl,
+    ingredients,
+  } = input;
 
   const recipe = await prisma.recipe.create({
     data: {
@@ -141,6 +169,12 @@ export async function createNutritionistRecipe(userId: string, input: CreateReci
       description: description ?? '',
       calories,
       protein,
+      carbs: carbs ?? 0,
+      fat: fat ?? 0,
+      fiber: fiber ?? 0,
+      sodium: sodium ?? 0,
+      sugar: sugar ?? 0,
+      ...(micronutrients !== undefined && micronutrients !== null ? { micronutrients } : {}),
       servings,
       nutritionistId: userId,
       ...(imageUrl ? { imageUrl } : {}),
@@ -165,7 +199,21 @@ export async function updateNutritionistRecipe(userId: string, recipeId: string,
   const authError = await verifyNutritionist(userId);
   if (authError) return authError;
 
-  const { name, description, calories, protein, servings, imageUrl, ingredients } = input;
+  const {
+    name,
+    description,
+    calories,
+    protein,
+    carbs,
+    fat,
+    fiber,
+    sodium,
+    sugar,
+    micronutrients,
+    servings,
+    imageUrl,
+    ingredients,
+  } = input;
 
   const updatedRecipe = await prisma.recipe.update({
     where: { id: recipeId },
@@ -174,6 +222,14 @@ export async function updateNutritionistRecipe(userId: string, recipeId: string,
       ...(description !== undefined && { description }),
       ...(calories !== undefined && { calories }),
       ...(protein !== undefined && { protein }),
+      ...(carbs !== undefined && { carbs }),
+      ...(fat !== undefined && { fat }),
+      ...(fiber !== undefined && { fiber }),
+      ...(sodium !== undefined && { sodium }),
+      ...(sugar !== undefined && { sugar }),
+      ...(micronutrients !== undefined && {
+        micronutrients: micronutrients === null ? Prisma.JsonNull : micronutrients
+      }),
       ...(servings !== undefined && { servings }),
       ...(imageUrl !== undefined && { imageUrl }),
       ...(ingredients !== undefined ? {
@@ -198,7 +254,23 @@ export async function deleteNutritionistRecipe(userId: string, recipeId: string)
   const authError = await verifyNutritionist(userId);
   if (authError) return authError;
 
-  await prisma.recipe.delete({ where: { id: recipeId } });
+  // FKs are ON DELETE RESTRICT: block recipes still in use, clear its ingredient rows first.
+  const [menuCount, selectionCount] = await Promise.all([
+    prisma.weeklyMenu.count({ where: { recipeId } }),
+    prisma.mealSelection.count({ where: { recipeId } }),
+  ]);
+  if (menuCount > 0 || selectionCount > 0) {
+    return {
+      error: `Resep tidak dapat dihapus karena dipakai di ${menuCount} menu mingguan dan ${selectionCount} pilihan menu pelanggan.`,
+      status: 409,
+    };
+  }
+
+  const deleted = await prisma.$transaction([
+    prisma.recipeIngredient.deleteMany({ where: { recipeId } }),
+    prisma.recipe.deleteMany({ where: { id: recipeId } }),
+  ]);
+  if (deleted[1].count === 0) return { error: 'Recipe not found.', status: 404 };
 
   return { data: { success: true, message: 'Recipe deleted.' }, status: 200 };
 }
@@ -440,51 +512,6 @@ export async function autoGenerateNutritionistWeeklyMenu(userId: string) {
       weekStartDate: targetWeekStart.toISOString(),
     },
     status: 201,
-  };
-}
-
-export async function getNutritionistDashboardActivity(userId: string) {
-  const authError = await verifyNutritionist(userId);
-  if (authError) return authError;
-
-  const [recentRecipes, recentWeeklyMenus] = await Promise.all([
-    prisma.recipe.findMany({
-      orderBy: { id: 'desc' },
-      take: 3,
-    }),
-    prisma.weeklyMenu.findMany({
-      orderBy: { weekStartDate: 'desc' },
-      take: 3,
-      include: { recipe: { select: { name: true } } },
-    }),
-  ]);
-
-  const activities: Array<{ text: string; time: string; icon: string }> = [];
-
-  recentRecipes.forEach((r, idx) => {
-    const times = ["1 jam lalu", "3 jam lalu", "1 hari lalu"];
-    activities.push({
-      text: `Resep baru ditambahkan: ${r.name}`,
-      time: times[idx] || "1 hari lalu",
-      icon: "BookIcon",
-    });
-  });
-
-  recentWeeklyMenus.forEach((wm, idx) => {
-    const times = ["2 jam lalu", "5 jam lalu", "2 hari lalu"];
-    const dateStr = new Date(wm.weekStartDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-    activities.push({
-      text: `Menu mingguan pekan ${dateStr} dipublikasikan: ${wm.recipe.name}`,
-      time: times[idx] || "2 hari lalu",
-      icon: "CalendarIcon",
-    });
-  });
-
-  const finalActivities = activities.slice(0, 5);
-
-  return {
-    data: { activities: finalActivities },
-    status: 200,
   };
 }
 

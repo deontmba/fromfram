@@ -1,13 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
+import { BookOpen, ImageUp, Info, Pencil, Plus, Trash2, UtensilsCrossed, X } from "lucide-react";
 import type { RecipeRow, RecipeFormData, RecipeIngredientEntry, IngredientOption } from "../hooks/useNutritionistData";
 import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import styles from "../../operations/role-portal-screen.module.css";
-
-function clsx(...tokens: Array<string | false | null | undefined>) {
-  return tokens.filter(Boolean).join(" ");
-}
+import { clsx } from "@/lib/clsx";
 
 const EMPTY_FORM: RecipeFormData = {
   id: "",
@@ -15,6 +13,12 @@ const EMPTY_FORM: RecipeFormData = {
   description: "",
   calories: "",
   protein: "",
+  carbs: "",
+  fat: "",
+  fiber: "",
+  sodium: "",
+  sugar: "",
+  micronutrients: {},
   servings: "",
   imageUrl: "",
   ingredients: [],
@@ -35,6 +39,9 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [imagePreview, setImagePreview] = useState<string>("");
+  const [micronutrientsList, setMicronutrientsList] = useState<Array<{ name: string; amount: string }>>([]);
+  const [viewNutritionRecipe, setViewNutritionRecipe] = useState<RecipeRow | null>(null);
+
   const [customAlert, setCustomAlert] = useState<{
     title: string;
     message: string;
@@ -80,10 +87,10 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
         else if (unit === "kg") kg = qty;
         else if (unit === "ml") kg = qty / 1000;
         else if (unit === "liter" || unit === "L") kg = qty;
-        else if (unit === "sdm") kg = (qty * 15) / 1000;  // ~15g per tablespoon
-        else if (unit === "sdt") kg = (qty * 5) / 1000;   // ~5g per teaspoon
-        else if (unit === "lembar" || unit === "buah" || unit === "butir") kg = qty * 0.05; // rough estimate
-        else kg = qty / 1000; // fallback: assume grams
+        else if (unit === "sdm") kg = (qty * 15) / 1000;
+        else if (unit === "sdt") kg = (qty * 5) / 1000;
+        else if (unit === "lembar" || unit === "buah" || unit === "butir") kg = qty * 0.05;
+        else kg = qty / 1000;
         updated[index] = { ...updated[index], quantityInKg: parseFloat(kg.toFixed(6)) };
       }
 
@@ -91,10 +98,29 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
     });
   }
 
+  // ── Micronutrient helpers ─────────────────────────────────────────────────
+
+  function addMicronutrientRow(presetName = "", presetAmount = "") {
+    setMicronutrientsList((prev) => [...prev, { name: presetName, amount: presetAmount }]);
+  }
+
+  function removeMicronutrientRow(index: number) {
+    setMicronutrientsList((prev) => prev.filter((_, i) => i !== index));
+  }
+
+  function updateMicronutrientRow(index: number, patch: Partial<{ name: string; amount: string }>) {
+    setMicronutrientsList((prev) => {
+      const updated = [...prev];
+      updated[index] = { ...updated[index], ...patch };
+      return updated;
+    });
+  }
+
   // ── Form open/close ───────────────────────────────────────────────────────
 
   function openAddForm() {
     setForm(EMPTY_FORM);
+    setMicronutrientsList([]);
     setErrorMsg("");
     setImagePreview("");
     setShowForm(true);
@@ -107,16 +133,33 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
       unit: ing.unit,
       quantityInKg: 0,
     }));
+
+    const rawMicro = row.micronutrients;
+    let microList: Array<{ name: string; amount: string }> = [];
+    if (rawMicro && typeof rawMicro === "object") {
+      microList = Object.entries(rawMicro).map(([name, amount]) => ({
+        name,
+        amount: String(amount),
+      }));
+    }
+
     setForm({
       id: row.id,
       name: row.name,
       description: row.description ?? "",
       calories: String(row.calories),
       protein: String(row.protein),
+      carbs: row.carbs !== undefined ? String(row.carbs) : "0",
+      fat: row.fat !== undefined ? String(row.fat) : "0",
+      fiber: row.fiber !== undefined ? String(row.fiber) : "0",
+      sodium: row.sodium !== undefined ? String(row.sodium) : "0",
+      sugar: row.sugar !== undefined ? String(row.sugar) : "0",
+      micronutrients: {},
       servings: String(row.servings),
       imageUrl: "",
       ingredients: existingIngredients,
     });
+    setMicronutrientsList(microList);
     setImagePreview(row.imageUrl ?? "");
     setErrorMsg("");
     setShowForm(true);
@@ -124,6 +167,7 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
 
   function cancelForm() {
     setForm(EMPTY_FORM);
+    setMicronutrientsList([]);
     setShowForm(false);
     setErrorMsg("");
     setImagePreview("");
@@ -133,14 +177,30 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
     e.preventDefault();
     setIsSubmitting(true);
     setErrorMsg("");
-    const ok = await onSave(form);
+
+    // Build micronutrients object
+    const microRecord: Record<string, string> = {};
+    micronutrientsList.forEach((item) => {
+      const k = item.name.trim();
+      const v = item.amount.trim();
+      if (k && v) {
+        microRecord[k] = v;
+      }
+    });
+
+    const payload: RecipeFormData = {
+      ...form,
+      micronutrients: microRecord,
+    };
+
+    const ok = await onSave(payload);
     setIsSubmitting(false);
     if (ok) {
       const savedName = form.name;
       cancelForm();
       setCustomAlert({
         title: "Resep Disimpan",
-        message: `Resep "${savedName}" berhasil disimpan ke dalam database.`,
+        message: `Resep "${savedName}" beserta informasi gizi lengkap berhasil disimpan.`,
         confirmLabel: "OK",
         variant: "nutritionist",
         hideCancel: true,
@@ -217,479 +277,413 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
 
   const UNIT_OPTIONS = ["g", "kg", "mg", "ml", "L", "sdm", "sdt", "lembar", "buah", "butir"];
 
+  const nutrientField = (
+    label: string,
+    key: "calories" | "protein" | "carbs" | "fat" | "fiber" | "sugar" | "sodium",
+    unit: string,
+    opts: { required?: boolean; step?: string; min?: number } = {},
+  ) => (
+    <label className={styles.field}>
+      <span className={styles.fieldLabel}>
+        {label} {opts.required && <span className={styles.required}>*</span>}
+      </span>
+      <span className={styles.affixWrap}>
+        <input
+          className={styles.input}
+          type="number"
+          step={opts.step ?? "0.1"}
+          min={opts.min ?? 0}
+          placeholder="0"
+          required={opts.required}
+          value={form[key]}
+          onChange={(e) => setForm({ ...form, [key]: e.target.value })}
+        />
+        <span className={clsx(styles.affix, styles.affixEnd)}>{unit}</span>
+      </span>
+    </label>
+  );
+
   return (
     <>
-      {/* Header bar */}
-      <div
-        className={styles.notice}
-        style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-      >
-        <div>
-          <p className={styles.noticeTitle}>Daftar Resep Sistem</p>
-          <p>Kelola resep. Klik <strong>+ Tambah Resep</strong> untuk menyimpan resep baru.</p>
-        </div>
-        {!showForm && (
-          <button
-            type="button"
-            className={clsx(styles.tabButton, styles.tabButtonActive)}
-            onClick={openAddForm}
-          >
-            + Tambah Resep
+      {!showForm && (
+        <div className={styles.toolbar} style={{ justifyContent: "flex-end" }}>
+          <button type="button" className={styles.actionCard} onClick={openAddForm}>
+            <Plus aria-hidden="true" />
+            Tambah Resep
           </button>
-        )}
-      </div>
-
-      {/* Error */}
-      {errorMsg && (
-        <div
-          className={styles.notice}
-          style={{ background: "#fee2e2", borderColor: "#ef4444", marginTop: "0.5rem" }}
-        >
-          <p style={{ color: "#dc2626", margin: 0 }}>{errorMsg}</p>
         </div>
       )}
 
-      {/* Form tambah / edit */}
+      {errorMsg && <div className={styles.notice} role="alert">{errorMsg}</div>}
+
       {showForm && (
-        <form
-          onSubmit={handleSubmit}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.75rem",
-            margin: "1rem 0",
-            padding: "1.25rem",
-            background: "#f8fafc",
-            borderRadius: "10px",
-            border: "1px solid #e2e8f0",
-          }}
-        >
-          <p className={styles.noticeTitle} style={{ margin: 0 }}>
-            {form.id ? "Edit Resep" : "Tambah Resep Baru"}
-          </p>
+        <form onSubmit={handleSubmit} className={styles.formCard}>
+          <div className={styles.formSectionHead}>
+            <h2 className={styles.formTitle} style={{ margin: 0 }}>{form.id ? "Ubah Resep" : "Resep Baru"}</h2>
+            <span className={styles.fieldHint}>
+              <span className={styles.required}>*</span> wajib diisi
+            </span>
+          </div>
 
-          {/* ── Info dasar ── */}
-          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
-            <input
-              className={styles.input}
-              style={{ flex: "2 1 200px" }}
-              placeholder="Nama Resep *"
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
-            <input
-              className={styles.input}
-              style={{ flex: "0 1 120px" }}
-              type="number"
-              placeholder="Kalori (kcal) *"
-              required
-              min={0}
-              value={form.calories}
-              onChange={(e) => setForm({ ...form, calories: e.target.value })}
-            />
-            <input
-              className={styles.input}
-              style={{ flex: "0 1 130px" }}
-              type="number"
-              step="0.1"
-              placeholder="Protein (g) *"
-              required
-              min={0}
-              value={form.protein}
-              onChange={(e) => setForm({ ...form, protein: e.target.value })}
-            />
-            <input
-              className={styles.input}
-              style={{ flex: "0 1 100px" }}
-              type="number"
-              placeholder="Porsi *"
-              required
-              min={1}
-              value={form.servings}
-              onChange={(e) => setForm({ ...form, servings: e.target.value })}
-            />
-
-            {/* Gambar */}
-            <div style={{ flex: "1 1 100%", display: "flex", flexDirection: "column", gap: "0.5rem", marginTop: "0.5rem", marginBottom: "0.5rem" }}>
-              <span style={{ fontWeight: 600, fontSize: "0.85rem", color: "#64748b" }}>Gambar Resep (Opsional):</span>
-              <label
-                className={clsx(styles.tabButton)}
-                style={{
-                  display: "inline-block",
-                  padding: "0.5rem 1.25rem",
-                  fontWeight: 600,
-                  textAlign: "center",
-                  cursor: "pointer",
-                  width: "fit-content",
-                  border: "1px solid #cbd5e1",
-                  borderRadius: "8px",
-                  background: "#e2e8f0",
-                  color: "#334155",
-                  fontSize: "0.875rem",
-                  transition: "all 0.2s",
-                }}
-              >
-                {form.imageUrl || imagePreview ? "Ganti Gambar..." : "+ Pilih Gambar..."}
+          {/* ── 1. Info dasar ── */}
+          <div className={styles.formSection}>
+            <p className={styles.formSectionTitle}>Informasi dasar</p>
+            <div className={styles.fieldGrid} style={{ gridTemplateColumns: "minmax(0, 2fr) minmax(0, 1fr)" }}>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>
+                  Nama resep <span className={styles.required}>*</span>
+                </span>
                 <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageChange}
-                  style={{ display: "none" }}
+                  className={styles.input}
+                  placeholder="Contoh: Salmon Panggang Lemon"
+                  required
+                  value={form.name}
+                  onChange={(e) => setForm({ ...form, name: e.target.value })}
                 />
               </label>
-              {imagePreview && (
-                <div style={{ position: "relative", width: "100px", height: "100px", marginTop: "0.25rem" }}>
-                  <img
-                    src={imagePreview}
-                    alt="Preview"
-                    style={{ width: "100px", height: "100px", objectFit: "cover", borderRadius: "8px", border: "1px solid #cbd5e1" }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setImagePreview("");
-                      setForm((prev) => ({ ...prev, imageUrl: "" }));
-                    }}
-                    style={{
-                      position: "absolute",
-                      top: "-8px",
-                      right: "-8px",
-                      background: "#ef4444",
-                      color: "white",
-                      border: "none",
-                      borderRadius: "50%",
-                      width: "20px",
-                      height: "20px",
-                      cursor: "pointer",
-                      fontSize: "12px",
-                      fontWeight: "bold",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      boxShadow: "0 2px 4px rgba(0,0,0,0.1)",
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>
+                  Jumlah porsi <span className={styles.required}>*</span>
+                </span>
+                <input
+                  className={styles.input}
+                  type="number"
+                  required
+                  min={1}
+                  value={form.servings}
+                  onChange={(e) => setForm({ ...form, servings: e.target.value })}
+                />
+              </label>
+            </div>
+
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>
+                Deskripsi <span className={styles.required}>*</span>
+              </span>
+              <textarea
+                className={styles.input}
+                rows={2}
+                placeholder="Rasa dan manfaat kesehatan menu ini"
+                required
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+              />
+            </label>
+
+            <div className={styles.field}>
+              <span className={styles.fieldLabel}>Foto (opsional, maks. 2 MB)</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.75rem" }}>
+                <label className={styles.tabButton}>
+                  <ImageUp aria-hidden="true" />
+                  {form.imageUrl || imagePreview ? "Ganti foto" : "Pilih foto"}
+                  <input type="file" accept="image/*" onChange={handleImageChange} style={{ display: "none" }} />
+                </label>
+                {imagePreview && (
+                  <>
+                    <img src={imagePreview} alt="Pratinjau foto resep" className={styles.thumb} />
+                    <button
+                      type="button"
+                      className={clsx(styles.iconButton, styles.dangerButton)}
+                      aria-label="Hapus foto"
+                      onClick={() => {
+                        setImagePreview("");
+                        setForm((prev) => ({ ...prev, imageUrl: "" }));
+                      }}
+                    >
+                      <X aria-hidden="true" />
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
 
-          <textarea
-            className={styles.input}
-            rows={3}
-            placeholder="Deskripsi singkat resep *"
-            required
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-          />
+          {/* ── 2. Nilai gizi ── */}
+          <div className={styles.formSection}>
+            <div>
+              <p className={styles.formSectionTitle}>Nilai gizi per porsi</p>
+              <p className={styles.fieldHint}>Ditampilkan ke pelanggan untuk mendukung program diet.</p>
+            </div>
+            <div className={styles.nutrientGrid}>
+              {nutrientField("Energi", "calories", "kcal", { required: true, step: "1", min: 1 })}
+              {nutrientField("Protein", "protein", "g", { required: true, min: 0.1 })}
+              {nutrientField("Karbohidrat", "carbs", "g")}
+              {nutrientField("Lemak total", "fat", "g")}
+              {nutrientField("Serat", "fiber", "g")}
+              {nutrientField("Gula", "sugar", "g")}
+              {nutrientField("Natrium", "sodium", "mg", { step: "1" })}
+            </div>
 
-          {/* ── Bahan Baku (Ingredients) ── */}
-          <div style={{
-            border: "1px solid #e2e8f0",
-            borderRadius: "8px",
-            padding: "1rem",
-            background: "#fff",
-          }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.75rem" }}>
-              <div>
-                <p style={{ fontWeight: 700, fontSize: "0.9rem", color: "#1e293b", margin: 0 }}>
-                  🧪 Bahan Baku (Ingredients)
-                </p>
-                <p style={{ fontSize: "0.75rem", color: "#64748b", margin: "0.2rem 0 0" }}>
-                  Wajib diisi agar AI Forecasting dapat menghitung kebutuhan bahan baku ke petani.
-                </p>
+            <div className={styles.formSectionHead}>
+              <span className={styles.fieldLabel}>Mikronutrien (opsional)</span>
+              <div className={styles.chipRow}>
+                <button type="button" className={styles.chip} onClick={() => addMicronutrientRow("Vitamin C", "25 mg")}>+ Vitamin C</button>
+                <button type="button" className={styles.chip} onClick={() => addMicronutrientRow("Zat Besi", "3.5 mg")}>+ Zat Besi</button>
+                <button type="button" className={styles.chip} onClick={() => addMicronutrientRow("Kalsium", "120 mg")}>+ Kalsium</button>
+                <button type="button" className={styles.chip} onClick={() => addMicronutrientRow("", "")}>+ Lainnya</button>
               </div>
-              <button
-                type="button"
-                onClick={addIngredientRow}
-                disabled={isIngredientsLoading || ingredientOptions.length === 0}
-                style={{
-                  background: "#dbeafe",
-                  color: "#1d4ed8",
-                  border: "1px solid #bfdbfe",
-                  borderRadius: "6px",
-                  padding: "0.35rem 0.85rem",
-                  fontWeight: 600,
-                  fontSize: "0.8rem",
-                  cursor: ingredientOptions.length === 0 ? "not-allowed" : "pointer",
-                  opacity: ingredientOptions.length === 0 ? 0.6 : 1,
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {isIngredientsLoading ? "Memuat…" : "+ Tambah Bahan"}
+            </div>
+
+            {micronutrientsList.map((micro, idx) => (
+              <div key={idx} className={styles.microLine}>
+                <input
+                  className={styles.input}
+                  aria-label="Nama mikronutrien"
+                  placeholder="Nama, mis. Vitamin D"
+                  value={micro.name}
+                  onChange={(e) => updateMicronutrientRow(idx, { name: e.target.value })}
+                />
+                <input
+                  className={styles.input}
+                  aria-label="Jumlah mikronutrien"
+                  placeholder="Jumlah, mis. 15 mcg"
+                  value={micro.amount}
+                  onChange={(e) => updateMicronutrientRow(idx, { amount: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className={clsx(styles.iconButton, styles.dangerButton)}
+                  aria-label="Hapus mikronutrien"
+                  onClick={() => removeMicronutrientRow(idx)}
+                >
+                  <X aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+
+          {/* ── 3. Bahan baku ── */}
+          <div className={styles.formSection}>
+            <div className={styles.formSectionHead}>
+              <div>
+                <p className={styles.formSectionTitle}>Komposisi bahan</p>
+                <p className={styles.fieldHint}>Jumlah diubah otomatis ke kg untuk peramalan stok.</p>
+              </div>
+              <button type="button" className={styles.tabButton} onClick={addIngredientRow}>
+                <Plus aria-hidden="true" />
+                Tambah Bahan
               </button>
             </div>
 
-            {ingredientOptions.length === 0 && !isIngredientsLoading && (
-              <p style={{ fontSize: "0.8rem", color: "#ef4444", margin: 0 }}>
-                ⚠️ Belum ada data ingredient di database. Minta Admin untuk menambahkan ingredient terlebih dahulu.
-              </p>
-            )}
-
-            {form.ingredients.length === 0 && ingredientOptions.length > 0 && (
-              <p style={{ fontSize: "0.8rem", color: "#94a3b8", fontStyle: "italic", margin: 0 }}>
-                Belum ada bahan baku. Klik "+ Tambah Bahan" untuk mulai.
-              </p>
-            )}
-
-            {form.ingredients.length > 0 && (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
-                {/* Header row */}
-                <div style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 90px 90px 90px 32px",
-                  gap: "0.5rem",
-                  padding: "0 0.25rem",
-                }}>
-                  <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b" }}>Bahan Baku</span>
-                  <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b" }}>Kuantitas</span>
-                  <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b" }}>Satuan</span>
-                  <span style={{ fontSize: "0.72rem", fontWeight: 600, color: "#64748b" }}>Qty (Kg)</span>
-                  <span />
-                </div>
-
-                {form.ingredients.map((ing, i) => (
-                  <div
-                    key={i}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 90px 90px 90px 32px",
-                      gap: "0.5rem",
-                      alignItems: "center",
-                    }}
+            {form.ingredients.length === 0 ? (
+              <p className={styles.fieldHint}>Belum ada bahan.</p>
+            ) : (
+              form.ingredients.map((ing, i) => (
+                <div key={i} className={styles.ingredientLine}>
+                  <select
+                    className={styles.select}
+                    aria-label="Bahan baku"
+                    value={ing.ingredientId}
+                    required
+                    onChange={(e) => updateIngredientRow(i, { ingredientId: e.target.value })}
                   >
-                    {/* Ingredient selector */}
-                    <select
-                      className={styles.input}
-                      style={{ fontSize: "0.8rem", padding: "0.4rem 0.5rem" }}
-                      required
-                      value={ing.ingredientId}
-                      onChange={(e) => updateIngredientRow(i, { ingredientId: e.target.value })}
-                    >
-                      <option value="">-- Pilih Bahan --</option>
-                      {ingredientOptions.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.name}{opt.isAllergen ? " ⚠️" : ""}
-                        </option>
-                      ))}
-                    </select>
-
-                    {/* Quantity */}
+                    <option value="">{isIngredientsLoading ? "Memuat..." : "Pilih bahan baku"}</option>
+                    {ingredientOptions.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.name} (stok {opt.stockKg} kg)
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    className={styles.input}
+                    type="number"
+                    step="0.01"
+                    min={0.01}
+                    aria-label="Jumlah"
+                    placeholder="Jumlah"
+                    required
+                    value={ing.quantity || ""}
+                    onChange={(e) => updateIngredientRow(i, { quantity: parseFloat(e.target.value) || 0 })}
+                  />
+                  <select
+                    className={styles.select}
+                    aria-label="Satuan"
+                    value={ing.unit}
+                    onChange={(e) => updateIngredientRow(i, { unit: e.target.value })}
+                  >
+                    {UNIT_OPTIONS.map((u) => (
+                      <option key={u} value={u}>{u}</option>
+                    ))}
+                  </select>
+                  <span className={styles.affixWrap}>
                     <input
                       className={styles.input}
                       type="number"
-                      min={0}
-                      step="0.01"
-                      style={{ fontSize: "0.8rem", padding: "0.4rem 0.5rem" }}
-                      required
-                      value={ing.quantity || ""}
-                      onChange={(e) => updateIngredientRow(i, { quantity: parseFloat(e.target.value) || 0 })}
-                    />
-
-                    {/* Unit */}
-                    <select
-                      className={styles.input}
-                      style={{ fontSize: "0.8rem", padding: "0.4rem 0.5rem" }}
-                      value={ing.unit}
-                      onChange={(e) => updateIngredientRow(i, { unit: e.target.value })}
-                    >
-                      {UNIT_OPTIONS.map((u) => (
-                        <option key={u} value={u}>{u}</option>
-                      ))}
-                    </select>
-
-                    {/* quantityInKg (read-only, auto-calculated) */}
-                    <input
-                      className={styles.input}
-                      type="number"
-                      style={{ fontSize: "0.8rem", padding: "0.4rem 0.5rem", background: "#f1f5f9", color: "#475569" }}
                       readOnly
+                      tabIndex={-1}
+                      aria-label="Setara kg"
+                      style={{ background: "var(--surface-muted)", color: "var(--muted)" }}
                       value={ing.quantityInKg || ""}
-                      title="Dihitung otomatis dari kuantitas & satuan"
                     />
-
-                    {/* Remove */}
-                    <button
-                      type="button"
-                      onClick={() => removeIngredientRow(i)}
-                      style={{
-                        background: "#fee2e2",
-                        color: "#dc2626",
-                        border: "none",
-                        borderRadius: "6px",
-                        width: "32px",
-                        height: "32px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        fontSize: "1rem",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                      }}
-                      title="Hapus bahan ini"
-                    >
-                      ✕
-                    </button>
-                  </div>
-                ))}
-              </div>
+                    <span className={clsx(styles.affix, styles.affixEnd)}>kg</span>
+                  </span>
+                  <button
+                    type="button"
+                    className={clsx(styles.iconButton, styles.dangerButton)}
+                    aria-label="Hapus bahan"
+                    onClick={() => removeIngredientRow(i)}
+                  >
+                    <X aria-hidden="true" />
+                  </button>
+                </div>
+              ))
             )}
           </div>
 
-          <div style={{ display: "flex", gap: "0.5rem" }}>
-            <button
-              type="submit"
-              disabled={isSubmitting}
-              className={clsx(styles.tabButton, styles.tabButtonActive)}
-            >
-              {isSubmitting ? "Menyimpan…" : form.id ? "Simpan Perubahan" : "Simpan Resep"}
-            </button>
-            <button
-              type="button"
-              className={styles.tabButton}
-              onClick={cancelForm}
-              disabled={isSubmitting}
-            >
+          <div className={styles.formActions}>
+            <button type="button" className={styles.tabButton} onClick={cancelForm} disabled={isSubmitting}>
               Batal
+            </button>
+            <button type="submit" className={styles.actionCard} disabled={isSubmitting}>
+              {isSubmitting ? "Menyimpan..." : form.id ? "Simpan Perubahan" : "Simpan Resep"}
             </button>
           </div>
         </form>
       )}
 
-      {/* Table */}
       {isLoading ? (
-        <div style={{ textAlign: "center", padding: "2rem", color: "#64748b" }}>
-          Memuat data resep…
+        <div className={styles.emptyState}>Memuat data resep...</div>
+      ) : recipes.length === 0 ? (
+        <div className={styles.emptyCard}>
+          <BookOpen aria-hidden="true" strokeWidth={1.5} />
+          <h2>Belum ada resep</h2>
+          <p>Tambahkan resep pertama beserta komposisi bahan dan nilai gizinya.</p>
         </div>
       ) : (
-        <div className={styles.tableShell}>
-          <table className={styles.table}>
-            <thead>
-              <tr>
-                <th>Nama Resep</th>
-                <th>Deskripsi</th>
-                <th>Kalori</th>
-                <th>Protein</th>
-                <th>Porsi</th>
-                <th>Ingredients</th>
-                <th>Image</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {recipes.length === 0 ? (
-                <tr>
-                  <td colSpan={8} style={{ textAlign: "center", padding: "2rem", color: "#64748b" }}>
-                    Belum ada resep. Klik <strong>+ Tambah Resep</strong> untuk mulai.
-                  </td>
-                </tr>
-              ) : (
-                recipes.map((row) => (
-                  <tr key={row.id}>
-                    <td style={{ fontWeight: 600 }}>{row.name}</td>
-                    <td style={{ color: "#64748b" }}>
-                      {row.description
-                        ? row.description.length > 60
-                          ? row.description.slice(0, 60) + "…"
-                          : row.description
-                        : "-"}
-                    </td>
-                    <td>{row.calories} kcal</td>
-                    <td>{row.protein} g</td>
-                    <td>{row.servings} porsi</td>
-                    <td>
-                      {row.ingredients && row.ingredients.length > 0 ? (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: "2px" }}>
-                          {row.ingredients.map((ing, i) => (
-                            <span
-                              key={i}
-                              style={{
-                                background: "#dbeafe",
-                                color: "#1d4ed8",
-                                borderRadius: "4px",
-                                padding: "1px 6px",
-                                fontSize: "0.7rem",
-                                fontWeight: 600,
-                              }}
-                            >
-                              {ing.ingredient.name} ({ing.quantity}{ing.unit})
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span style={{ color: "#f59e0b", fontSize: "0.8rem", fontWeight: 600 }}>
-                          ⚠️ Belum ada
-                        </span>
-                      )}
-                    </td>
-                    <td>
-                      {row.imageUrl ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const win = window.open();
-                            if (win) {
-                              win.document.write(`<img src="${row.imageUrl}" style="max-width:100%" />`);
-                            }
-                          }}
-                          style={{
-                            color: "#2563eb",
-                            background: "none",
-                            border: "none",
-                            cursor: "pointer",
-                            fontWeight: 600,
-                            fontSize: "0.875rem",
-                            padding: 0,
-                          }}
-                        >
-                          Lihat foto
-                        </button>
-                      ) : (
-                        <span style={{ color: "#94a3b8", fontSize: "0.85rem" }}>Belum ada</span>
-                      )}
-                    </td>
-                    <td>
-                      <div style={{ display: "flex", gap: "0.5rem" }}>
-                        <button
-                          type="button"
-                          onClick={() => openEditForm(row)}
-                          style={{
-                            color: "#2563eb",
-                            background: "none",
-                            border: "none",
-                            cursor: "pointer",
-                            fontWeight: 700,
-                            padding: "0.2rem 0",
-                          }}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(row.id)}
-                          style={{
-                            color: "#dc2626",
-                            background: "none",
-                            border: "none",
-                            cursor: "pointer",
-                            fontWeight: 700,
-                            padding: "0.2rem 0",
-                          }}
-                        >
-                          Hapus
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+        <div className={styles.recipeGrid}>
+          {recipes.map((row) => {
+            const ingredientText = (row.ingredients ?? [])
+              .map((ing) => `${ing.ingredient.name} ${ing.quantity} ${ing.unit}`)
+              .join(", ");
+            return (
+              <article key={row.id} className={styles.recipeCard}>
+                <div className={styles.recipeHead}>
+                  {row.imageUrl ? (
+                    <img src={row.imageUrl} alt="" className={styles.recipeImg} />
+                  ) : (
+                    <span className={clsx(styles.recipeImg, styles.recipeImgEmpty)}>
+                      <UtensilsCrossed aria-hidden="true" />
+                    </span>
+                  )}
+                  <div style={{ minWidth: 0 }}>
+                    <h3 className={styles.recipeName}>{row.name}</h3>
+                    {row.description && (
+                      <p className={clsx(styles.recipeDesc, styles.clamp2)}>{row.description}</p>
+                    )}
+                  </div>
+                </div>
+
+                <dl className={styles.macroRow}>
+                  <div>
+                    <dt>Energi</dt>
+                    <dd>{row.calories}<span> kcal</span></dd>
+                  </div>
+                  <div>
+                    <dt>Protein</dt>
+                    <dd>{row.protein}<span> g</span></dd>
+                  </div>
+                  <div>
+                    <dt>Karbo</dt>
+                    <dd>{row.carbs ?? 0}<span> g</span></dd>
+                  </div>
+                  <div>
+                    <dt>Lemak</dt>
+                    <dd>{row.fat ?? 0}<span> g</span></dd>
+                  </div>
+                </dl>
+
+                <div className={styles.recipeIngredients}>
+                  <span className={styles.fieldLabel}>
+                    {row.ingredients?.length ? `${row.ingredients.length} bahan` : "Bahan"}
+                  </span>
+                  {ingredientText ? (
+                    <p className={clsx(styles.recipeDesc, styles.clamp2)} title={ingredientText}>{ingredientText}</p>
+                  ) : (
+                    <span className={clsx(styles.tag, styles.tagAmber)} style={{ justifySelf: "start" }}>Belum ada bahan</span>
+                  )}
+                </div>
+
+                <div className={styles.recipeFoot}>
+                  <span className={styles.fieldHint}>{row.servings} porsi</span>
+                  <div className={styles.rowActions}>
+                    <button type="button" className={styles.tabButton} onClick={() => setViewNutritionRecipe(row)}>
+                      <Info aria-hidden="true" />
+                      Gizi
+                    </button>
+                    <button type="button" className={styles.tabButton} onClick={() => openEditForm(row)}>
+                      <Pencil aria-hidden="true" />
+                      Ubah
+                    </button>
+                    <button
+                      type="button"
+                      className={clsx(styles.tabButton, styles.dangerButton)}
+                      aria-label={`Hapus ${row.name}`}
+                      onClick={() => handleDelete(row.id)}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
+
+      {viewNutritionRecipe && (
+        <div className={styles.modalOverlay} onClick={(e) => { if (e.target === e.currentTarget) setViewNutritionRecipe(null); }}>
+          <div className={styles.modal} role="dialog" aria-modal="true" aria-label="Informasi nilai gizi">
+            <div className={styles.modalHeader}>
+              <div>
+                <p className={styles.modalTitle}>Informasi Nilai Gizi</p>
+                <p className={styles.modalSub}>
+                  {viewNutritionRecipe.name} · per porsi, resep untuk {viewNutritionRecipe.servings} porsi
+                </p>
+              </div>
+              <button type="button" className={styles.iconButton} onClick={() => setViewNutritionRecipe(null)} aria-label="Tutup">
+                <X aria-hidden="true" />
+              </button>
+            </div>
+            <div className={styles.modalBody}>
+              <div className={styles.statLine}>
+                Energi
+                <strong>{viewNutritionRecipe.calories} kcal</strong>
+              </div>
+              <dl className={styles.dl}>
+                <dt>Protein</dt>
+                <dd>{viewNutritionRecipe.protein} g</dd>
+                <dt>Karbohidrat total</dt>
+                <dd>{viewNutritionRecipe.carbs ?? 0} g</dd>
+                <dt>Serat</dt>
+                <dd>{viewNutritionRecipe.fiber ?? 0} g</dd>
+                <dt>Gula</dt>
+                <dd>{viewNutritionRecipe.sugar ?? 0} g</dd>
+                <dt>Lemak total</dt>
+                <dd>{viewNutritionRecipe.fat ?? 0} g</dd>
+                <dt>Natrium</dt>
+                <dd>{viewNutritionRecipe.sodium ?? 0} mg</dd>
+              </dl>
+
+              {viewNutritionRecipe.micronutrients &&
+                typeof viewNutritionRecipe.micronutrients === "object" &&
+                Object.keys(viewNutritionRecipe.micronutrients).length > 0 && (
+                  <div className={styles.field}>
+                    <span className={styles.fieldLabel}>Mikronutrien</span>
+                    <dl className={styles.dl}>
+                      {Object.entries(viewNutritionRecipe.micronutrients).map(([k, v]) => (
+                        <Fragment key={k}>
+                          <dt>{k}</dt>
+                          <dd>{String(v)}</dd>
+                        </Fragment>
+                      ))}
+                    </dl>
+                  </div>
+                )}
+            </div>
+          </div>
+        </div>
+      )}
+
       <ConfirmDialog
         isOpen={Boolean(customAlert)}
         title={customAlert?.title ?? ""}
@@ -700,9 +694,7 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
         hideCancel={customAlert?.hideCancel}
         onCancel={() => setCustomAlert(null)}
         onConfirm={async () => {
-          if (customAlert?.onConfirm) {
-            await customAlert.onConfirm();
-          }
+          if (customAlert?.onConfirm) await customAlert.onConfirm();
           setCustomAlert(null);
         }}
       />

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { errorMessage } from "@/lib/errors";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -49,6 +50,12 @@ export type RecipeRow = {
   description: string;
   calories: number;
   protein: number;
+  carbs?: number;
+  fat?: number;
+  fiber?: number;
+  sodium?: number;
+  sugar?: number;
+  micronutrients?: Record<string, string> | null;
   servings: number;
   imageUrl: string | null;
   ingredients?: Array<{
@@ -84,6 +91,12 @@ export type RecipeFormData = {
   description: string;
   calories: string;
   protein: string;
+  carbs: string;
+  fat: string;
+  fiber: string;
+  sodium: string;
+  sugar: string;
+  micronutrients: Record<string, string>;
   servings: string;
   imageUrl: string;
   ingredients: RecipeIngredientEntry[];
@@ -114,9 +127,9 @@ export function useNutritionistData() {
         const kpiJson = await kpiRes.json();
         const d = kpiJson.data ?? kpiJson;
         setDashboardKpis([
-          { label: "Total Recipes", value: String(d.totalRecipes ?? 0), delta: "Realtime" },
-          { label: "Weekly Menus", value: String(d.weeklyMenusCount ?? 0), delta: "Active" },
-          { label: "Active Users", value: String(d.activeUsers ?? 0), delta: "Healthy" },
+          { label: "Total Resep", value: String(d.totalRecipes ?? 0), delta: "" },
+          { label: "Menu Mingguan", value: String(d.weeklyMenusCount ?? 0), delta: "" },
+          { label: "Pengguna Aktif", value: String(d.activeUsers ?? 0), delta: "" },
         ]);
       }
 
@@ -229,9 +242,15 @@ export function useNutritionistData() {
         body: JSON.stringify({
           name: form.name,
           description: form.description,
-          calories: parseInt(form.calories),
-          protein: parseFloat(form.protein),
-          servings: parseInt(form.servings),
+          calories: parseInt(form.calories) || 0,
+          protein: parseFloat(form.protein) || 0,
+          carbs: parseFloat(form.carbs) || 0,
+          fat: parseFloat(form.fat) || 0,
+          fiber: parseFloat(form.fiber) || 0,
+          sodium: parseFloat(form.sodium) || 0,
+          sugar: parseFloat(form.sugar) || 0,
+          micronutrients: Object.keys(form.micronutrients || {}).length > 0 ? form.micronutrients : null,
+          servings: parseInt(form.servings) || 1,
           imageUrl: form.imageUrl || undefined,
           ingredients: form.ingredients.length > 0 ? form.ingredients : undefined,
         }),
@@ -345,11 +364,11 @@ export function useNutritionistData() {
           message: data.message || "Berhasil meng-generate menu otomatis.",
           weekStartDate: data.weekStartDate,
         };
-      } catch (err: any) {
+      } catch (err) {
         console.error("[useNutritionistData] autoGenerateMenu error:", err);
         return {
           success: false,
-          message: err.message || "Terjadi kesalahan koneksi saat meng-generate menu.",
+          message: errorMessage(err, "Terjadi kesalahan koneksi saat meng-generate menu."),
         };
       }
     },

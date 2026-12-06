@@ -34,7 +34,6 @@ import type {
   MapPickerProps,
   NominatimReverseResult,
   NominatimSearchResult,
-  AddressDraftData,
 } from "@/types/address";
 
 // ─── Leaflet icon fix (Next.js SSR workaround) ─────────────────────────────

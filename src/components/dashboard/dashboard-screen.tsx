@@ -1,954 +1,11 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import type { ReactNode } from "react";
-
-type DayOfWeek = "SENIN" | "SELASA" | "RABU" | "KAMIS" | "JUMAT" | "SABTU" | "MINGGU";
-type PlanType = "MINGGUAN" | "BULANAN" | "TAHUNAN";
-type BackendDeliveryStatus = "PREPARING" | "SHIPPED" | "DELIVERED";
-type DeliveryStatus = "delivered" | "shipping" | "ready" | "unknown";
-
-type DashboardUser = {
-  id?: string;
-  name?: string | null;
-  email?: string | null;
-  role?: string | null;
-  nutritionalProfile?: {
-    weight?: number | null;
-    height?: number | null;
-    dailyCalorieNeed?: number | null;
-    allergies?: string | null;
-  } | null;
-};
-
-type DashboardSubscription = {
-  id?: string;
-  planType?: PlanType | string | null;
-  servings?: number | null;
-  status?: string | null;
-  startDate?: string | null;
-  endDate?: string | null;
-  pausedUntil?: string | null;
-  goal?: {
-    id?: string;
-    name?: string | null;
-    description?: string | null;
-    minCalories?: number | null;
-    maxCalories?: number | null;
-  } | null;
-};
-
-type MealType = "LUNCH" | "DINNER";
-
-type MealSelection = {
-  id?: string;
-  dayOfWeek?: DayOfWeek | string | null;
-  mealType?: MealType | string | null;
-  serving?: number | null;
-  recipe?: {
-    id?: string;
-    name?: string | null;
-    description?: string | null;
-    calories?: number | null;
-    protein?: number | null;
-    imageUrl?: string | null;
-    ingredients?: Array<{
-      quantity: number;
-      unit: string;
-      ingredient: { name: string };
-    }> | null;
-  } | null;
-};
-
-type DashboardWeeklyBox = {
-  id?: string;
-  weekStartDate?: string | null;
-  weekEndDate?: string | null;
-  selectionDeadline?: string | null;
-  isAutoSelected?: boolean | null;
-  status?: string | null;
-  mealSelections?: MealSelection[] | null;
-  summary?: {
-    totalDays?: number | null;
-    selectedDays?: number | null;
-    remainingDays?: number | null;
-    canSelectMenu?: boolean | null;
-  } | null;
-};
-
-type DashboardDelivery = {
-  id?: string;
-  deliveryDate?: string | null;
-  status?: BackendDeliveryStatus | string | null;
-  mealType?: string | null;
-  shippedAt?: string | null;
-  deliveredAt?: string | null;
-  address?: {
-    label?: string | null;
-    street?: string | null;
-    city?: string | null;
-    province?: string | null;
-    recipientName?: string | null;
-  } | null;
-  weeklyBox?: {
-    mealSelections?: Array<{
-      dayOfWeek?: string | null;
-      mealType?: string | null;
-      recipe?: {
-        id?: string;
-        name?: string | null;
-        calories?: number | null;
-        imageUrl?: string | null;
-      } | null;
-    }> | null;
-  } | null;
-};
-
-type DashboardWeeklyMenuRecipe = {
-  id: string;
-  name: string;
-  description?: string | null;
-  calories?: number | null;
-  protein?: number | null;
-  imageUrl?: string | null;
-  ingredients?: Array<{
-    quantity: number;
-    unit: string;
-    ingredient: { name: string; isAllergen?: boolean };
-  }> | null;
-};
-
-type DashboardWeeklyMenu = {
-  weekStartDate: string;
-  recipe: DashboardWeeklyMenuRecipe | null;
-};
-
-type DashboardPayload = {
-  user?: DashboardUser | null;
-  subscription?: DashboardSubscription | null;
-  currentWeeklyBox?: DashboardWeeklyBox | null;
-  nextWeeklyBox?: DashboardWeeklyBox | null;
-  futureWeeklyBox?: DashboardWeeklyBox | null;
-  upcomingWeeklyMenus?: DashboardWeeklyMenu[] | null;
-  todayDelivery?: DashboardDelivery | null;
-  recentDeliveries?: DashboardDelivery[] | null;
-};
-
-type DashboardApiResponse = {
-  status?: string;
-  data?: DashboardPayload | null;
-  message?: string;
-  error?: string;
-};
-
-type MealEntry = {
-  name: string;
-  serving: number;
-  calories: number | null;
-  ingredients?: Array<{ name: string; quantity: number; unit: string }>;
-  imageUrl?: string | null;
-};
-
-type CurrentWeekItem = {
-  day: string;
-  dayKey: string;
-  lunch: MealEntry[];
-  dinner: MealEntry[];
-  status: DeliveryStatus;
-  statusLabel: string;
-};
-
-type QuickAction = {
-  title: string;
-  description: string;
-  href: string;
-  icon: "history" | "address" | "payment";
-  tone: "green" | "teal" | "red";
-};
-
-type DashboardViewModel = {
-  subscription: {
-    label: string;
-    plan: string;
-    servings: string;
-    status: string;
-    nextBilling: string;
-    isEmpty: boolean;
-  };
-  todayMenu: {
-    recipeName: string | null;
-    calories: number | null;
-    protein: number | null;
-    deliveryStatus: DeliveryStatus;
-    deliveryStatusLabel: string;
-    hasMenu: boolean;
-  };
-  currentWeek: {
-    title: string;
-    dateRange: string;
-    items: CurrentWeekItem[];
-    emptyMessage: string | null;
-    trackingEnabled: boolean;
-    todayDeliveryMessage: string;
-  };
-  nextWeek: {
-    title: string;
-    dateRange: string;
-    heading: string;
-    deadline: string;
-    selectedMenu: string;
-    reminder: string;
-    timeLeft: string;
-    canSelectMenu: boolean;
-    unavailableMessage: string | null;
-    items: CurrentWeekItem[];
-    catalogRecipes: DashboardWeeklyMenuRecipe[];
-    catalogDateRange: string;
-  };
-  quickActions: QuickAction[];
-  recentDeliveries?: DashboardDelivery[] | null;
-};
-
-const DASHBOARD_PATH = "/api/dashboard";
-const EMPTY_LABEL = "Belum tersedia";
-const MENU_NOT_SELECTED_LABEL = "Menu belum dipilih";
-
-const daysOfWeek: Array<{ key: DayOfWeek; label: string }> = [
-  { key: "SENIN", label: "Senin" },
-  { key: "SELASA", label: "Selasa" },
-  { key: "RABU", label: "Rabu" },
-  { key: "KAMIS", label: "Kamis" },
-  { key: "JUMAT", label: "Jumat" },
-  { key: "SABTU", label: "Sabtu" },
-  { key: "MINGGU", label: "Minggu" },
-];
-
-const dateFormatter = new Intl.DateTimeFormat("id-ID", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
-
-const statusStyles: Record<DeliveryStatus, string> = {
-  delivered: "bg-[#dff3e9] text-[#118765]",
-  shipping: "bg-[#dcfbf5] text-[#0a8c80]",
-  ready: "bg-[#fde6e6] text-[#d45b5b]",
-  unknown: "bg-neutral-200 text-neutral-600",
-};
-
-const actionIconStyles: Record<QuickAction["tone"], string> = {
-  green: "bg-[#e1f6ee] text-[#11a67d]",
-  teal: "bg-[#d7f7ef] text-[#11a994]",
-  red: "bg-[#ffe4e2] text-[#ee6a68]",
-};
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function pickString(...values: unknown[]) {
-  for (const value of values) {
-    if (typeof value !== "string") {
-      continue;
-    }
-
-    const trimmedValue = value.trim();
-
-    if (trimmedValue) {
-      return trimmedValue;
-    }
-  }
-
-  return null;
-}
-
-function pickNumber(...values: unknown[]) {
-  for (const value of values) {
-    if (typeof value === "number" && Number.isFinite(value)) {
-      return value;
-    }
-  }
-
-  return null;
-}
-
-function parseDate(value: unknown) {
-  if (typeof value !== "string" && !(value instanceof Date)) {
-    return null;
-  }
-
-  const dateValue = value instanceof Date ? value : new Date(value);
-
-  if (Number.isNaN(dateValue.getTime())) {
-    return null;
-  }
-
-  return dateValue;
-}
-
-function formatDateLabel(value: unknown, fallback = EMPTY_LABEL) {
-  const dateValue = parseDate(value);
-
-  if (!dateValue) {
-    return fallback;
-  }
-
-  return dateFormatter.format(dateValue);
-}
-
-function formatDateRange(startValue: unknown, endValue: unknown) {
-  const startLabel = formatDateLabel(startValue);
-  const endLabel = formatDateLabel(endValue);
-
-  if (startLabel === EMPTY_LABEL && endLabel === EMPTY_LABEL) {
-    return EMPTY_LABEL;
-  }
-
-  return `${startLabel} - ${endLabel}`;
-}
-
-function toDateKey(value: unknown) {
-  const dateValue = parseDate(value);
-
-  if (!dateValue) {
-    return null;
-  }
-
-  return dateValue.toISOString().slice(0, 10);
-}
-
-function addDays(dateValue: Date, days: number) {
-  const nextDate = new Date(dateValue);
-  nextDate.setDate(nextDate.getDate() + days);
-  return nextDate;
-}
-
-function normalizeDayOfWeek(value: unknown): DayOfWeek | null {
-  const normalizedValue = pickString(value)?.toUpperCase();
-
-  if (!normalizedValue) {
-    return null;
-  }
-
-  return daysOfWeek.some((day) => day.key === normalizedValue)
-    ? (normalizedValue as DayOfWeek)
-    : null;
-}
-
-function getPlanLabel(value: unknown) {
-  const normalizedValue = pickString(value)?.toUpperCase();
-
-  if (normalizedValue === "MINGGUAN") {
-    return "Mingguan Plan";
-  }
-
-  if (normalizedValue === "BULANAN") {
-    return "Bulanan Plan";
-  }
-
-  if (normalizedValue === "TAHUNAN") {
-    return "Tahunan Plan";
-  }
-
-  return EMPTY_LABEL;
-}
-
-function mapDeliveryStatus(value: unknown): { status: DeliveryStatus; label: string } {
-  const normalizedValue = pickString(value)?.toUpperCase();
-
-  if (normalizedValue === "PREPARING") {
-    return { status: "ready", label: "Disiapkan" };
-  }
-
-  if (normalizedValue === "SHIPPED") {
-    return { status: "shipping", label: "Dikirim" };
-  }
-
-  if (normalizedValue === "DELIVERED") {
-    return { status: "delivered", label: "Terkirim" };
-  }
-
-  return { status: "unknown", label: EMPTY_LABEL };
-}
-
-function getTimeLeftLabel(value: unknown) {
-  const deadline = parseDate(value);
-
-  if (!deadline) {
-    return EMPTY_LABEL;
-  }
-
-  const now = new Date();
-  const diffMs = deadline.getTime() - now.getTime();
-
-  if (diffMs <= 0) {
-    return "Deadline sudah lewat";
-  }
-
-  const diffDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-  if (diffDays <= 1) {
-    return "hari ini";
-  }
-
-  return `${diffDays} hari lagi`;
-}
-
-function getDeliveryStatusByDate(
-  todayDelivery: DashboardDelivery | null | undefined,
-  recentDeliveries: DashboardDelivery[],
-) {
-  const statusByDate = new Map<string, unknown>();
-
-  for (const delivery of recentDeliveries) {
-    const dateKey = toDateKey(delivery.deliveryDate);
-
-    if (dateKey) {
-      statusByDate.set(dateKey, delivery.status);
-    }
-  }
-
-  const todayDateKey = toDateKey(todayDelivery?.deliveryDate);
-
-  if (todayDateKey) {
-    statusByDate.set(todayDateKey, todayDelivery?.status);
-  }
-
-  return statusByDate;
-}
-
-function getTodayDayOfWeek(): DayOfWeek {
-  const days: DayOfWeek[] = ["MINGGU", "SENIN", "SELASA", "RABU", "KAMIS", "JUMAT", "SABTU"];
-  return days[new Date().getDay()];
-}
-
-function buildTodayMenu(
-  weeklyBox: DashboardWeeklyBox | null | undefined,
-  todayDelivery: DashboardDelivery | null | undefined,
-): DashboardViewModel["todayMenu"] {
-  const todayDay = getTodayDayOfWeek();
-  const mealSelections = Array.isArray(weeklyBox?.mealSelections) ? weeklyBox!.mealSelections : [];
-  const todaySelection = mealSelections.find(
-    (s) => normalizeDayOfWeek(s.dayOfWeek) === todayDay,
-  );
-
-  const { status, label } = mapDeliveryStatus(todayDelivery?.status);
-
-  return {
-    recipeName: pickString(todaySelection?.recipe?.name),
-    calories: pickNumber(todaySelection?.recipe?.calories),
-    protein: pickNumber(todaySelection?.recipe?.protein),
-    deliveryStatus: status,
-    deliveryStatusLabel: label,
-    hasMenu: !!todaySelection?.recipe?.name,
-  };
-}
-
-function buildCurrentWeekItems(
-  weeklyBox: DashboardWeeklyBox,
-  todayDelivery: DashboardDelivery | null | undefined,
-  recentDeliveries: DashboardDelivery[],
-) {
-  // Group by day+mealType → array of MealEntry (multiple recipes per slot)
-  const selectionsByDayMeal = new Map<string, MealEntry[]>();
-  const mealSelections = Array.isArray(weeklyBox.mealSelections) ? weeklyBox.mealSelections : [];
-  const statusByDate = getDeliveryStatusByDate(todayDelivery, recentDeliveries);
-  const weekStartDate = parseDate(weeklyBox.weekStartDate);
-
-  for (const selection of mealSelections) {
-    const day = normalizeDayOfWeek(selection.dayOfWeek);
-    const mealType = pickString(selection.mealType)?.toUpperCase();
-
-    if (day && mealType && selection.recipe?.name) {
-      const key = `${day}:${mealType}`;
-      const existing = selectionsByDayMeal.get(key) ?? [];
-      const ingredients = Array.isArray(selection.recipe.ingredients)
-        ? selection.recipe.ingredients.map(ing => ({
-            name: ing.ingredient?.name ?? '',
-            quantity: typeof ing.quantity === "number" ? ing.quantity : 0,
-            unit: typeof ing.unit === "string" ? ing.unit : '',
-          }))
-        : undefined;
-
-      existing.push({
-        name: selection.recipe.name,
-        serving: typeof selection.serving === "number" ? selection.serving : 1,
-        calories: pickNumber(selection.recipe.calories),
-        ingredients,
-        imageUrl: pickString(selection.recipe.imageUrl),
-      });
-      selectionsByDayMeal.set(key, existing);
-    }
-  }
-
-  return daysOfWeek.map((day, index) => {
-    const lunch = selectionsByDayMeal.get(`${day.key}:LUNCH`) ?? [];
-    const dinner = selectionsByDayMeal.get(`${day.key}:DINNER`) ?? [];
-    const dayDate = weekStartDate ? addDays(weekStartDate, index) : null;
-    const deliveryStatus = dayDate ? statusByDate.get(toDateKey(dayDate) ?? "") : null;
-    const mappedStatus = mapDeliveryStatus(deliveryStatus);
-
-    return {
-      day: day.label,
-      dayKey: day.key,
-      lunch,
-      dinner,
-      status: mappedStatus.status,
-      statusLabel: mappedStatus.label,
-    };
-  });
-}
-
-function buildQuickActions(recentDeliveries: DashboardDelivery[]): QuickAction[] {
-  return [
-    {
-      title: "Riwayat Pesanan",
-      description:
-        recentDeliveries.length > 0
-          ? `${recentDeliveries.length} pesanan terakhir`
-          : "Belum ada riwayat pesanan",
-      href: "/dashboard/payment-history",
-      icon: "history",
-      tone: "green",
-    },
-    {
-      title: "Alamat Pengiriman",
-      description: "Kelola alamat Anda",
-      href: "/profile/address",
-      icon: "address",
-      tone: "teal",
-    },
-    {
-      title: "Payment History",
-      description: EMPTY_LABEL,
-      href: "/dashboard/payment-history",
-      icon: "payment",
-      tone: "red",
-    },
-  ];
-}
-
-function mapDashboardPayloadToViewModel(payload: DashboardPayload): DashboardViewModel {
-  const subscription = payload.subscription ?? null;
-  const currentWeeklyBox = payload.currentWeeklyBox ?? null;
-  const nextWeeklyBox = payload.nextWeeklyBox ?? null;
-  const todayDelivery = payload.todayDelivery ?? null;
-  const recentDeliveries = Array.isArray(payload.recentDeliveries)
-    ? payload.recentDeliveries
-    : [];
-  
-  const currentSelectedDays = pickNumber(currentWeeklyBox?.summary?.selectedDays) ?? 0;
-  const currentTotalDays = pickNumber(currentWeeklyBox?.summary?.totalDays) ?? daysOfWeek.length;
-
-  const nextSelectedDays = pickNumber(nextWeeklyBox?.summary?.selectedDays) ?? 0;
-  const nextTotalDays = pickNumber(nextWeeklyBox?.summary?.totalDays) ?? daysOfWeek.length;
-  const canSelectMenu = nextWeeklyBox?.summary?.canSelectMenu === true;
-  const nextWeeklyBoxStatus = pickString(nextWeeklyBox?.status)?.toUpperCase() ?? null;
-  const isLockedNextWeeklyBox = nextWeeklyBoxStatus === "LOCKED";
-  const isFinalizedNextWeeklyBox = isLockedNextWeeklyBox || nextWeeklyBoxStatus === "COMPLETED";
-
-  // Check if next week selection is completely selected/completed/finalized
-  const isNextFinished = (nextSelectedDays >= nextTotalDays) || isFinalizedNextWeeklyBox;
-
-  // Keep displayBox ALWAYS as nextWeeklyBox so that the top section (deadline, status, button) stays focused on next week (May 25)!
-  const displayBox = nextWeeklyBox;
-  const isDisplayingFutureWeek = false;
-
-  // Find what week the catalogue should display
-  let catalogStartDate: string | null = null;
-  let catalogEndDate: string | null = null;
-
-  if (nextWeeklyBox && nextWeeklyBox.weekStartDate && nextWeeklyBox.weekEndDate) {
-    if (isNextFinished) {
-      // If next week is finished, catalog shows future week (June 1)
-      const nextStart = new Date(nextWeeklyBox.weekStartDate);
-      const nextEnd = new Date(nextWeeklyBox.weekEndDate);
-
-      const futureStart = new Date(nextStart);
-      futureStart.setDate(futureStart.getDate() + 7);
-
-      const futureEnd = new Date(nextEnd);
-      futureEnd.setDate(futureEnd.getDate() + 7);
-
-      catalogStartDate = futureStart.toISOString();
-      catalogEndDate = futureEnd.toISOString();
-    } else {
-      // If next week is not finished, catalog shows next week (May 25)
-      catalogStartDate = nextWeeklyBox.weekStartDate;
-      catalogEndDate = nextWeeklyBox.weekEndDate;
-    }
-  }
-
-  const displaySelectedDays = pickNumber(displayBox?.summary?.selectedDays) ?? 0;
-  const displayTotalDays = pickNumber(displayBox?.summary?.totalDays) ?? daysOfWeek.length;
-  const displayCanSelectMenu = displayBox?.summary?.canSelectMenu === true;
-  const displayBoxStatus = pickString(displayBox?.status)?.toUpperCase() ?? null;
-  const isLockedDisplayBox = displayBoxStatus === "LOCKED" || displayBoxStatus === "COMPLETED";
-
-  const accordionBox = currentWeeklyBox ?? nextWeeklyBox;
-  const isAccordionNextWeek = !currentWeeklyBox && !!nextWeeklyBox;
-
-  return {
-    subscription: subscription
-      ? {
-        label: "Subscription",
-        plan: getPlanLabel(subscription.planType),
-        servings:
-          typeof subscription.servings === "number" && Number.isFinite(subscription.servings)
-            ? `${subscription.servings} orang`
-            : EMPTY_LABEL,
-        status: pickString(subscription.status) ?? EMPTY_LABEL,
-        nextBilling: (() => {
-          if (!subscription.startDate || !subscription.planType) return EMPTY_LABEL;
-          const start = new Date(subscription.startDate);
-          if (Number.isNaN(start.getTime())) return EMPTY_LABEL;
-          
-          const day = start.getDay();
-          const diffToNextMonday = day === 1 ? 0 : (8 - day) % 7;
-          const firstMonday = new Date(start);
-          firstMonday.setDate(start.getDate() + diffToNextMonday);
-          firstMonday.setHours(0, 0, 0, 0);
-          
-          let weeksCount = 4;
-          const planLower = subscription.planType.toLowerCase();
-          if (planLower.includes("minggu") || planLower.includes("weekly")) {
-            weeksCount = 1;
-          } else if (planLower.includes("tahun") || planLower.includes("yearly")) {
-            weeksCount = 52;
-          }
-          
-          const nextBillingDate = new Date(firstMonday);
-          nextBillingDate.setDate(firstMonday.getDate() + (weeksCount * 7) - 1);
-          
-          return new Intl.DateTimeFormat("id-ID", {
-            day: "numeric",
-            month: "short",
-            year: "numeric",
-          }).format(nextBillingDate);
-        })(),
-        isEmpty: false,
-      }
-      : {
-          label: "Subscription",
-          plan: "Belum ada subscription aktif",
-          servings: EMPTY_LABEL,
-          status: EMPTY_LABEL,
-          nextBilling: EMPTY_LABEL,
-          isEmpty: true,
-        },
-    todayMenu: buildTodayMenu(currentWeeklyBox, todayDelivery),
-    currentWeek: accordionBox
-      ? {
-          title: isAccordionNextWeek ? "Minggu Depan" : "Minggu Ini",
-          dateRange: formatDateRange(accordionBox.weekStartDate, accordionBox.weekEndDate),
-          items: buildCurrentWeekItems(accordionBox, todayDelivery, recentDeliveries),
-          emptyMessage: null,
-          trackingEnabled: Boolean(todayDelivery?.id || accordionBox.id),
-          todayDeliveryMessage: todayDelivery
-            ? `Pengiriman hari ini: ${mapDeliveryStatus(todayDelivery.status).label}`
-            : "Belum ada pengiriman hari ini",
-        }
-      : {
-          title: "Minggu Ini",
-          dateRange: EMPTY_LABEL,
-          items: [],
-          emptyMessage: "Menu minggu ini belum tersedia",
-          trackingEnabled: false,
-          todayDeliveryMessage: "Belum ada pengiriman hari ini",
-        },
-    nextWeek: displayBox
-      ? {
-          title: isDisplayingFutureWeek ? "Minggu Berikutnya" : "Minggu Depan",
-          dateRange: formatDateRange(displayBox.weekStartDate, displayBox.weekEndDate),
-          heading: isDisplayingFutureWeek
-            ? (displayCanSelectMenu ? "Pilih Menu Sekarang" : isLockedDisplayBox ? "Menu sudah dikunci" : "Menu belum bisa dipilih")
-            : (canSelectMenu ? "Pilih Menu Sekarang" : isFinalizedNextWeeklyBox ? "Menu sudah dikunci" : "Menu belum bisa dipilih"),
-          deadline: formatDateLabel(displayBox.selectionDeadline),
-          selectedMenu: `${displaySelectedDays}/${displayTotalDays} hari`,
-          reminder: isDisplayingFutureWeek
-            ? "Pilihan menu Anda untuk minggu depan sudah lengkap! Yuk pilih menu untuk minggu berikutnya."
-            : (displayCanSelectMenu
-              ? "Jika tidak memilih sebelum deadline, sistem akan otomatis memilihkan menu."
-              : isLockedDisplayBox
-                ? "Pilihan menu sudah final setelah pembayaran dan tidak bisa diubah lagi."
-                : "Menu minggu ini / minggu depan belum tersedia untuk dipilih."),
-          timeLeft: getTimeLeftLabel(displayBox.selectionDeadline),
-          canSelectMenu: displayCanSelectMenu,
-          unavailableMessage: displayCanSelectMenu
-            ? null
-            : isLockedDisplayBox
-              ? null
-              : "Pilih Menu Sekarang belum tersedia",
-          items: buildCurrentWeekItems(displayBox, null, []),
-          catalogRecipes: (payload.upcomingWeeklyMenus || [])
-            .filter(wm => wm.weekStartDate && catalogStartDate && new Date(wm.weekStartDate).toDateString() === new Date(catalogStartDate).toDateString())
-            .map(wm => wm.recipe)
-            .filter((r): r is DashboardWeeklyMenuRecipe => r !== null && typeof r === 'object'),
-          catalogDateRange: catalogStartDate && catalogEndDate
-            ? formatDateRange(catalogStartDate, catalogEndDate)
-            : EMPTY_LABEL,
-        }
-      : {
-        title: "Minggu Depan",
-        dateRange: EMPTY_LABEL,
-        heading: "Menu minggu depan belum tersedia",
-        deadline: EMPTY_LABEL,
-        selectedMenu: EMPTY_LABEL,
-        reminder: "Menu minggu ini / minggu depan belum tersedia.",
-        timeLeft: EMPTY_LABEL,
-        canSelectMenu: false,
-        unavailableMessage: "Pilih Menu Sekarang belum tersedia",
-        items: [],
-        catalogRecipes: [],
-        catalogDateRange: EMPTY_LABEL,
-      },
-    quickActions: buildQuickActions(recentDeliveries),
-    recentDeliveries,
-  };
-}
-
-function getErrorMessage(payload: unknown, fallbackMessage: string) {
-  if (!isRecord(payload)) {
-    return fallbackMessage;
-  }
-
-  return pickString(payload.error, payload.message) ?? fallbackMessage;
-}
-
-async function fetchDashboard(signal?: AbortSignal) {
-  const response = await fetch(DASHBOARD_PATH, {
-    cache: "no-store",
-    signal,
-  });
-  const payload = (await response.json().catch(() => null)) as DashboardApiResponse | null;
-
-  if (!response.ok) {
-    throw new Error(getErrorMessage(payload, `Gagal memuat dashboard (${response.status}).`));
-  }
-
-  return mapDashboardPayloadToViewModel(payload?.data ?? {});
-}
-
-function BrandMark() {
-  return (
-    <Link href="/" className="inline-flex items-center gap-3">
-      <Image src="/icons/leaf-logo.svg" alt="FromFram logo" width={34} height={34} />
-      <span className="text-[1.55rem] font-bold tracking-[-0.03em] text-[#13a981]">
-        FromFram
-      </span>
-    </Link>
-  );
-}
-
-function UserIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <path
-        d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="10" cy="7" r="4" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  );
-}
-
-function BoxIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <path
-        d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
-      <path
-        d="m4 7.5 8 4.5 8-4.5M12 12v9"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function CalendarIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <rect
-        x="4"
-        y="5"
-        width="16"
-        height="15"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path
-        d="M8 3v4M16 3v4M4 10h16"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function ChefHatIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <path
-        d="M6 11.5a4 4 0 0 1 6-5.1 4 4 0 0 1 6 5.1V19H6v-7.5Z"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      />
-      <path d="M8 15h8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function AlertIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
-      <path
-        d="M12 7v6M12 17h.01"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function ClockIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2" />
-      <path
-        d="M12 7v5l3 2"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function HistoryIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <path
-        d="M4 4v6h6M5 13a7 7 0 1 0 2-7"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-function PinIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <path
-        d="M12 21s6-5.2 6-11a6 6 0 1 0-12 0c0 5.8 6 11 6 11Z"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="12" cy="10" r="2" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  );
-}
-
-function CardIcon({ className = "h-4 w-4" }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" className={className}>
-      <rect
-        x="3"
-        y="5"
-        width="18"
-        height="14"
-        rx="2"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      <path d="M3 10h18M7 15h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function QuickActionIcon({ icon }: { icon: QuickAction["icon"] }) {
-  if (icon === "history") {
-    return <HistoryIcon className="h-5 w-5" />;
-  }
-
-  if (icon === "address") {
-    return <PinIcon className="h-5 w-5" />;
-  }
-
-  return <CardIcon className="h-5 w-5" />;
-}
-
-function WeekHeader({
-  icon,
-  title,
-  dateRange,
-}: {
-  icon: "box" | "calendar";
-  title: string;
-  dateRange: string;
-}) {
-  return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      <div className="flex items-center gap-3">
-        <span className="grid h-7 w-7 place-items-center rounded-lg bg-[#dff7ee] text-[#14af84]">
-          {icon === "box" ? <BoxIcon /> : <CalendarIcon />}
-        </span>
-        <h2 className="text-[0.98rem] font-bold text-neutral-950">{title}</h2>
-      </div>
-      <p className="text-sm text-neutral-500">{dateRange}</p>
-    </div>
-  );
-}
-
-function DashboardShell({ children }: { children: ReactNode }) {
-  return (
-    <main className="min-h-screen bg-[#f7f7f5] text-neutral-950">
-      <header className="sticky top-0 z-50 border-b border-black/5 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
-          <BrandMark />
-          <div className="flex items-center gap-2">
-            <Link
-              href="/subscription"
-              className="inline-flex h-11 items-center justify-center rounded-2xl bg-[#e1f6ee] px-5 text-sm font-bold text-[#0f8f6d] shadow-[0_8px_18px_rgba(18,184,134,0.12)] transition hover:bg-[#d5f1e6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#79d9bc]"
-            >
-              Kelola Subscription
-            </Link>
-            <Link
-              href="/profile"
-              className="inline-flex h-11 items-center gap-2 rounded-2xl bg-[#12b886] px-5 text-sm font-bold text-white shadow-[0_8px_18px_rgba(18,184,134,0.18)] transition hover:bg-[#0fa878] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#79d9bc]"
-            >
-              <UserIcon />
-              Profil
-            </Link>
-          </div>
-        </div>
-      </header>
-      {children}
-    </main>
-  );
-}
+import { ChefHat as ChefHatIcon, ChevronDown, X } from "lucide-react";
+import type { DashboardViewModel } from "./dashboard-types";
+import { EMPTY_LABEL, fetchDashboard, formatDateLabel } from "./dashboard-mappers";
+import { actionIconStyles, DashboardShell, QuickActionIcon, WeekHeader } from "./dashboard-parts";
 
 export function DashboardScreen() {
   const [dashboard, setDashboard] = useState<DashboardViewModel | null>(null);
@@ -1054,7 +111,7 @@ export function DashboardScreen() {
             <div className="flex items-start justify-between gap-4">
               <div className="flex-1 min-w-0">
                 <h3 className="text-base font-extrabold text-[#0d7d59] flex items-center gap-2">
-                  <span>🎉</span> Pembayaran Berhasil!
+                  Pembayaran berhasil
                 </h3>
                 <p className="mt-1.5 text-sm font-medium leading-relaxed text-[#1b6b50]">
                   Pesanan subscription Anda telah aktif dan terverifikasi. Menu makanan Anda untuk minggu depan telah resmi dikunci dan tim koki serta ahli gizi kami siap menyiapkannya untuk Anda!
@@ -1065,7 +122,7 @@ export function DashboardScreen() {
                 className="grid h-8 w-8 place-items-center rounded-xl bg-white/60 text-[#0d7d59] border border-[#10b981]/20 hover:bg-[#d1fae5] hover:text-[#0b6b4c] transition"
                 aria-label="Tutup"
               >
-                ✕
+                <X aria-hidden="true" className="h-4 w-4" />
               </button>
             </div>
           </div>
@@ -1079,27 +136,61 @@ export function DashboardScreen() {
               <h1 className="mt-1 text-[1.35rem] font-bold leading-tight tracking-[-0.02em]">
                 {dashboard.subscription.plan}
               </h1>
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-white">
-                <span>{dashboard.subscription.servings}</span>
-                <span className="h-1 w-1 rounded-full bg-white" />
-                <span>{dashboard.subscription.status}</span>
-              </div>
               {dashboard.subscription.isEmpty ? (
-                <p className="mt-3 max-w-xl text-sm text-white/80">
-                  Buat subscription dulu untuk mulai menerima weekly box.
+                <p className="mt-2 max-w-xl text-sm text-white/85">
+                  Pilih paket dan jumlah porsi, lalu menu sehat mulai diantar ke rumahmu setiap hari.
                 </p>
-              ) : null}
+              ) : (
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-semibold text-white">
+                  <span>{dashboard.subscription.servings}</span>
+                  <span className="h-1 w-1 rounded-full bg-white" />
+                  <span>{dashboard.subscription.status}</span>
+                </div>
+              )}
             </div>
 
-            <div className="w-fit rounded-xl bg-white/12 px-4 py-3 text-right">
-              <p className="text-xs font-semibold text-white/65">Next Billing</p>
-              <p className="mt-1 text-[1.2rem] font-bold leading-none">
-                {dashboard.subscription.nextBilling}
-              </p>
-            </div>
+            {dashboard.subscription.isEmpty ? (
+              <Link
+                href="/subscription/select-plan"
+                className="inline-flex h-11 w-fit items-center justify-center rounded-xl bg-white px-6 text-sm font-bold text-[#087b58] shadow-[0_8px_18px_rgba(0,0,0,0.12)] transition hover:bg-[#f0fdf7]"
+              >
+                Pilih Paket
+              </Link>
+            ) : (
+              <div className="w-fit rounded-xl bg-white/12 px-4 py-3 text-right">
+                <p className="text-xs font-semibold text-white/65">Tagihan berikutnya</p>
+                <p className="mt-1 text-[1.2rem] font-bold leading-none">
+                  {dashboard.subscription.nextBilling}
+                </p>
+              </div>
+            )}
           </div>
         </section>
 
+        {dashboard.subscription.isEmpty ? (
+          <section className="mt-5 rounded-2xl border border-neutral-200 bg-white px-5 py-6 shadow-[0_3px_12px_rgba(15,23,42,0.13)] sm:px-7">
+            <h2 className="text-lg font-bold text-neutral-950">Mulai dalam 3 langkah</h2>
+            <ol className="mt-5 grid gap-4 sm:grid-cols-3">
+              {[
+                ["1", "Pilih paket", "Tentukan durasi dan jumlah porsi."],
+                ["2", "Isi alamat", "Kami antar siang dan malam ke alamatmu."],
+                ["3", "Pilih menu", "Pilih menu mingguan, lalu bayar."],
+              ].map(([n, title, desc]) => (
+                <li key={n} className="rounded-xl bg-[#f6fbf9] p-4">
+                  <span className="text-3xl font-black text-[#12b886]">{n}</span>
+                  <p className="mt-2 text-sm font-bold text-neutral-950">{title}</p>
+                  <p className="mt-1 text-sm text-neutral-500">{desc}</p>
+                </li>
+              ))}
+            </ol>
+            <Link
+              href="/subscription/select-plan"
+              className="mt-6 inline-flex h-11 items-center justify-center rounded-xl bg-[#12b886] px-6 text-sm font-bold text-white transition hover:bg-[#0fa878]"
+            >
+              Mulai Berlangganan
+            </Link>
+          </section>
+        ) : (
         <div className="mt-5 grid gap-5 lg:grid-cols-2">
           <section className="rounded-2xl border border-neutral-200 bg-white px-5 py-5 shadow-[0_3px_12px_rgba(15,23,42,0.13)]">
             <WeekHeader
@@ -1119,7 +210,6 @@ export function DashboardScreen() {
                 </div>
               ) : (
                 dashboard.currentWeek.items.map((item) => {
-                  const isToday = item.dayKey === getTodayDayOfWeek();
                   const isOpen = expandedDay === item.dayKey;
                   const hasLunch = item.lunch.length > 0;
                   const hasDinner = item.dinner.length > 0;
@@ -1153,12 +243,10 @@ export function DashboardScreen() {
                             </span>
                           )}
                           {/* Chevron */}
-                          <svg
-                            viewBox="0 0 24 24" fill="none" aria-hidden="true"
+                          <ChevronDown
+                            aria-hidden="true"
                             className={`h-4 w-4 text-neutral-400 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`}
-                          >
-                            <path d="m6 9 6 6 6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
+                          />
                         </div>
                       </button>
 
@@ -1287,13 +375,12 @@ export function DashboardScreen() {
               )}
             </div>
 
-
             {dashboard.currentWeek.trackingEnabled ? (
               <Link
                 href="/delivery"
                 className="mt-5 inline-flex h-10 w-full items-center justify-center rounded-lg bg-[#12b886] px-4 text-sm font-bold text-white shadow-[0_8px_16px_rgba(18,184,134,0.25)] transition hover:bg-[#0fa878] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#79d9bc]"
               >
-                Lihat Detail Tracking
+                Lacak Pengiriman
               </Link>
             ) : (
               <button
@@ -1301,7 +388,7 @@ export function DashboardScreen() {
                 disabled
                 className="mt-5 inline-flex h-10 w-full cursor-not-allowed items-center justify-center rounded-lg bg-neutral-200 px-4 text-sm font-bold text-neutral-500"
               >
-                Tracking belum tersedia
+                Belum ada pengiriman
               </button>
             )}
           </section>
@@ -1320,7 +407,7 @@ export function DashboardScreen() {
                     {dashboard.nextWeek.heading}
                   </h3>
                   <p className="mt-2 text-sm text-neutral-500">
-                    Deadline:{" "}
+                    Batas pilih:{" "}
                     <span className="font-medium text-[#ff6767]">
                       {dashboard.nextWeek.deadline}
                     </span>
@@ -1357,23 +444,20 @@ export function DashboardScreen() {
               >
                 Pilih Menu Sekarang
               </Link>
-            ) : (
-              <button
-                type="button"
-                disabled
-                className="mt-4 inline-flex h-10 w-full cursor-not-allowed items-center justify-center rounded-lg bg-neutral-200 px-4 text-sm font-bold text-neutral-500"
-              >
-                Pilih Menu Sekarang
-              </button>
-            )}
+            ) : null}
 
             {/* Katalog Menu Minggu Ini/Depan */}
             {dashboard.nextWeek.catalogRecipes && dashboard.nextWeek.catalogRecipes.length > 0 ? (
               <div className="mt-6 border-t border-neutral-100 pt-5">
                 <div className="flex items-center justify-between mb-3.5">
-                  <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-500">
-                    Menu Tersedia ({dashboard.nextWeek.catalogDateRange})
-                  </h3>
+                  <div>
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-neutral-500">
+                      Menu pekan {dashboard.nextWeek.catalogDateRange}
+                    </h3>
+                    {!dashboard.nextWeek.canSelectMenu ? (
+                      <p className="mt-1 text-xs text-neutral-400">Bisa dipilih setelah periode pemilihan dibuka.</p>
+                    ) : null}
+                  </div>
                   <span className="text-[11px] font-bold text-teal-600 bg-teal-50 border border-teal-200/65 px-2.5 py-0.5 rounded-full shadow-sm">
                     {dashboard.nextWeek.catalogRecipes.length} Menu Pilihan
                   </span>
@@ -1424,8 +508,7 @@ export function DashboardScreen() {
                                     : "bg-neutral-50 text-neutral-500 border-neutral-200"
                                 }`}
                               >
-                                {ing.ingredient?.isAllergen && <span className="mr-0.5">⚠️</span>}
-                                {ing.ingredient?.name}
+                                                {ing.ingredient?.name}
                               </span>
                             ))}
                             {recipe.ingredients.length > 4 && (
@@ -1453,6 +536,7 @@ export function DashboardScreen() {
             )}
           </section>
         </div>
+        )}
 
         <section aria-label="Aksi cepat" className="mt-5 grid gap-5 md:grid-cols-3">
           {dashboard.quickActions.map((action) => {
@@ -1505,14 +589,14 @@ export function DashboardScreen() {
             <div className="relative w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl transition-all duration-300">
               <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
                 <h3 className="text-base font-extrabold text-neutral-900 flex items-center gap-2">
-                  <span>📦</span> Riwayat Pengiriman
+                  Riwayat Pengiriman
                 </h3>
                 <button
                   onClick={() => setShowHistoryModal(false)}
                   className="grid h-8 w-8 place-items-center rounded-xl bg-neutral-50 text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 transition"
                   aria-label="Tutup"
                 >
-                  ✕
+                  <X aria-hidden="true" className="h-4 w-4" />
                 </button>
               </div>
 
