@@ -5,10 +5,7 @@ import { BookOpen, ImageUp, Info, Pencil, Plus, Trash2, UtensilsCrossed, X } fro
 import type { RecipeRow, RecipeFormData, RecipeIngredientEntry, IngredientOption } from "../hooks/useNutritionistData";
 import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import styles from "../../operations/role-portal-screen.module.css";
-
-function clsx(...tokens: Array<string | false | null | undefined>) {
-  return tokens.filter(Boolean).join(" ");
-}
+import { clsx } from "@/lib/clsx";
 
 const EMPTY_FORM: RecipeFormData = {
   id: "",

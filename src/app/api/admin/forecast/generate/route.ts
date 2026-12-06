@@ -1,15 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSessionUserId } from '@/lib/session';
+import { getAuthErrorResponse, getSessionUserId } from '@/lib/session';
 import { generateForecast } from '@/controllers/forecastingController';
-
-function authError(error: 'CONFIG_MISSING' | 'UNAUTHENTICATED') {
-  if (error === 'CONFIG_MISSING') return NextResponse.json({ error: 'Server auth configuration missing.' }, { status: 500 });
-  return NextResponse.json({ error: 'Not authenticated.' }, { status: 401 });
-}
 
 export async function POST(req: NextRequest) {
   const session = await getSessionUserId(req);
-  if ('error' in session) return authError(session.error);
+  if ('error' in session) return getAuthErrorResponse(session.error);
 
   try {
     const body = await req.json();

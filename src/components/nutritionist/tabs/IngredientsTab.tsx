@@ -5,10 +5,8 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import type { IngredientOption, IngredientFormData } from "../hooks/useNutritionistData";
 import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import styles from "../../operations/role-portal-screen.module.css";
-
-function clsx(...tokens: Array<string | false | null | undefined>) {
-  return tokens.filter(Boolean).join(" ");
-}
+import { clsx } from "@/lib/clsx";
+import { formatRupiah } from "@/lib/format";
 
 const EMPTY_FORM: IngredientFormData = {
   id: "",
@@ -32,9 +30,6 @@ function StockBadge({ stockKg }: { stockKg: number }) {
   if (stockKg < 5) return <span className={clsx(styles.tag, styles.tagAmber)}>{stockKg.toFixed(1)} kg · Menipis</span>;
   return <span className={clsx(styles.tag, styles.tagGreen)}>{stockKg.toFixed(1)} kg</span>;
 }
-
-const formatCurrency = (val: number) =>
-  new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(val);
 
 export function IngredientsTab({ ingredients, isLoading, onSave, onDelete }: Props) {
   const [showForm, setShowForm] = useState(false);
@@ -286,7 +281,7 @@ export function IngredientsTab({ ingredients, isLoading, onSave, onDelete }: Pro
                     </td>
                     <td><StockBadge stockKg={row.stockKg} /></td>
                     <td className={styles.nowrap}>
-                      {row.pricePerKg > 0 ? formatCurrency(row.pricePerKg) : "-"}
+                      {row.pricePerKg > 0 ? formatRupiah(row.pricePerKg) : "-"}
                     </td>
                     <td>
                       <div className={styles.rowActions}>

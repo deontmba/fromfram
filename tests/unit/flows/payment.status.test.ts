@@ -32,7 +32,7 @@ import {
   verifyMidtransSignature,
 } from '@/controllers/transactionController';
 import { GET as getStatusRoute } from '@/app/api/transactions/status/[id]/route';
-import { GET as listRoute } from '@/app/api/transactions/route';
+import { GET as listRoute } from '@/app/api/user/transactions/route';
 
 const fetchMock = jest.fn();
 global.fetch = fetchMock as unknown as typeof fetch;
@@ -298,8 +298,8 @@ describe('GET /api/transactions/status/[id]', () => {
   });
 });
 
-describe('GET /api/transactions', () => {
-  const call = () => listRoute(new NextRequest('http://localhost/api/transactions'));
+describe('GET /api/user/transactions (payment history)', () => {
+  const call = () => listRoute(new NextRequest('http://localhost/api/user/transactions'));
 
   it('401 when not logged in', async () => {
     mockGetSessionUserId.mockResolvedValue({ error: 'UNAUTHENTICATED' });
@@ -311,7 +311,7 @@ describe('GET /api/transactions', () => {
     mockPrisma.transaction.findMany.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
     const res = await call();
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual([{ id: 'a' }, { id: 'b' }]);
+    expect(await res.json()).toEqual({ transactions: [{ id: 'a' }, { id: 'b' }] });
     expect(mockPrisma.transaction.findMany).toHaveBeenCalledWith({
       where: { userId: 'u1' }, orderBy: { createdAt: 'desc' },
     });

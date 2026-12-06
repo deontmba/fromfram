@@ -1,10 +1,12 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { BrainCircuit, ChevronsDownUp, ChevronsUpDown, LoaderCircle } from 'lucide-react';
 import { ForecastHeader } from './ForecastHeader';
 import { SummaryCards } from './SummaryCards';
 import { FarmerGroup } from './FarmerGroup';
 import { FulfillModal } from './FulfillModal';
 import styles from '../operations/role-portal-screen.module.css';
+import { errorMessage } from '@/lib/errors';
+import type { ForecastPurchaseOrder, ForecastRegionGroup } from './types';
 
 export function ForecastingPage() {
   const getMonday = (d: Date) => {
@@ -15,11 +17,11 @@ export function ForecastingPage() {
   };
 
   const [selectedWeek, setSelectedWeek] = useState(getMonday(new Date()));
-  const [data, setData] = useState<any[]>([]);
+  const [data, setData] = useState<ForecastRegionGroup[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const [fulfillItem, setFulfillItem] = useState<any | null>(null);
+  const [fulfillItem, setFulfillItem] = useState<ForecastPurchaseOrder | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = (msg: string) => {
@@ -39,7 +41,7 @@ export function ForecastingPage() {
       if (!res.ok) throw new Error('Gagal mengambil data forecast');
       const json = await res.json();
       setData(json.data || json);
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
     } finally {
       setIsLoading(false);
@@ -64,14 +66,14 @@ export function ForecastingPage() {
       }
       showToast('Prediksi berhasil dibuat');
       await fetchData();
-    } catch (err: any) {
-      showToast(err.message || 'Gagal membuat prediksi');
+    } catch (err) {
+      showToast(errorMessage(err, 'Gagal membuat prediksi'));
     } finally {
       setIsGenerating(false);
     }
   };
 
-  const handleConfirm = async (poId: string, orderedQtyKg?: number) => {
+  const handleConfirm = async (poId: string, orderedQtyKg: number) => {
     try {
       const res = await fetch(`/api/admin/forecast/${poId}/confirm`, {
         method: 'PATCH',
@@ -81,8 +83,8 @@ export function ForecastingPage() {
       if (!res.ok) throw new Error('Gagal mengkonfirmasi PO');
       showToast('PO dikonfirmasi');
       fetchData();
-    } catch (err: any) {
-      showToast(err.message || 'Gagal konfirmasi');
+    } catch (err) {
+      showToast(errorMessage(err, 'Gagal konfirmasi'));
     }
   };
 
@@ -96,21 +98,8 @@ export function ForecastingPage() {
       if (!res.ok) throw new Error('Gagal mengkonfirmasi semua PO');
       showToast('Semua PO dikonfirmasi');
       fetchData();
-    } catch (err: any) {
-      showToast(err.message || 'Gagal konfirmasi semua');
-    }
-  };
-
-  const handleCancel = async (poId: string) => {
-    try {
-      const res = await fetch(`/api/admin/forecast/${poId}/cancel`, {
-        method: 'PATCH'
-      });
-      if (!res.ok) throw new Error('Gagal membatalkan PO');
-      showToast('PO dibatalkan');
-      fetchData();
-    } catch (err: any) {
-      showToast(err.message || 'Gagal membatalkan');
+    } catch (err) {
+      showToast(errorMessage(err, 'Gagal konfirmasi semua'));
     }
   };
 
@@ -127,7 +116,7 @@ export function ForecastingPage() {
     fetchData();
   };
 
-  const hasData = data && data.length > 0;
+  const hasData = data.length > 0;
   const [expandAll, setExpandAll] = useState<boolean | null>(null); // null = pakai default per-group
 
   return (
@@ -174,13 +163,12 @@ export function ForecastingPage() {
             </button>
           </div>
 
-          {data.map((group: any, idx: number) => (
+          {data.map((group, idx) => (
             <FarmerGroup
               key={group.farmer?.id || idx}
               farmerData={group}
               expandOverride={expandAll}
               onConfirm={handleConfirm}
-              onCancel={handleCancel}
               onOpenFulfill={setFulfillItem}
             />
           ))}

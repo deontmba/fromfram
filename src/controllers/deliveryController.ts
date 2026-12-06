@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import { addDays, atJakartaTime, jakartaDayOfWeek } from '@/lib/week';
+import { SLOT_TIME } from '@/lib/deliverySchedule';
 
 const dateFormatter = new Intl.DateTimeFormat('id-ID', {
   day: 'numeric',
@@ -25,8 +26,10 @@ function getPeriodLabel(weekStartDate: Date, weekEndDate: Date) {
 }
 
 /** Delivery slots in Jakarta time (see lockCurrentWeeklyBox). */
+/** Slot time as shown to customers, e.g. 11.30. */
 function slotTime(mealType: string) {
-  return mealType === 'DINNER' ? '17.30' : '11.30';
+  const { hours, minutes } = SLOT_TIME[mealType === 'DINNER' ? 'DINNER' : 'LUNCH'];
+  return `${hours}.${String(minutes).padStart(2, '0')}`;
 }
 
 function getEtaInfo(status: string, mealType: string) {
@@ -267,9 +270,9 @@ export async function getDeliveries(userId: string) {
       status: 'success',
       data: {
         periodLabel,
-        todayDelivery: todayDelivery ? mapDeliveryToItem(todayDelivery as any) : null,
-        upcomingDeliveries: upcomingDeliveries.map((d) => mapDeliveryToItem(d as any)),
-        recentDeliveries: recentDeliveries.map((d) => mapDeliveryToItem(d as any)),
+        todayDelivery: todayDelivery ? mapDeliveryToItem(todayDelivery) : null,
+        upcomingDeliveries: upcomingDeliveries.map((d) => mapDeliveryToItem(d)),
+        recentDeliveries: recentDeliveries.map((d) => mapDeliveryToItem(d)),
         infoBullets: INFO_BULLETS,
       },
     },

@@ -9,14 +9,13 @@ import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import {
   profileMockData,
   healthMockData,
-  addressMockData,
   type ProfileDetails,
   type Address
 } from "@/components/profile/mock-data";
 import { 
-  ArrowLeft, Edit2, LogOut, User, MapPin, 
+  Edit2, LogOut, User, MapPin, 
   Settings, ChevronRight, Activity, 
-  Flame, CreditCard, Shield, LifeBuoy, X, Zap, Sparkles, Star, Package, Plus
+  Flame, CreditCard, Shield, LifeBuoy, X, Zap, Sparkles, Star, Package
 } from 'lucide-react';
 
 const containerVariants: Variants = {
@@ -30,6 +29,21 @@ const containerVariants: Variants = {
 const itemVariants: Variants = {
   hidden: { opacity: 0, y: 20 },
   visible: { opacity: 1, y: 0, transition: { duration: 0.6, ease: [0.16, 1, 0.3, 1] } },
+};
+
+type ApiSubscription = {
+  status?: string;
+  planType?: string;
+  servings?: number;
+  startDate?: string | null;
+  goal?: { name?: string } | null;
+};
+
+/** ProfileDetails plus the personalization shown on this page, joined into display strings. */
+type ProfileView = ProfileDetails & {
+  goals?: string;
+  allergies?: string;
+  dietPreference?: string;
 };
 
 type ProfileResponse = {
@@ -47,8 +61,8 @@ type ProfileResponse = {
       allergies?: string[];
       updatedAt?: string;
     };
-    subscriptions?: any[];
-    addresses?: any[];
+    subscriptions?: ApiSubscription[];
+    addresses?: Address[];
   };
   data?: {
     name?: string;
@@ -64,8 +78,8 @@ type ProfileResponse = {
       allergies?: string[];
       updatedAt?: string;
     };
-    subscriptions?: any[];
-    addresses?: any[];
+    subscriptions?: ApiSubscription[];
+    addresses?: Address[];
   };
   error?: string;
   message?: string;
@@ -114,8 +128,8 @@ function getNextBillingDate(startDate: string | null, planType: string) {
 
 export function ProfileOverviewScreen() {
   const router = useRouter();
-  const [profile, setProfile] = useState<ProfileDetails>(profileMockData);
-  const [draft, setDraft] = useState<ProfileDetails>(profileMockData);
+  const [profile, setProfile] = useState<ProfileView>(profileMockData);
+  const [draft, setDraft] = useState<ProfileView>(profileMockData);
   const [addresses, setAddresses] = useState<Address[]>([]); // Initialize empty to avoid static Jl Sudirman
   const [subscriptionInfo, setSubscriptionInfo] = useState<SubscriptionInfo | null>(null);
   const [personalizationUpdatedAt, setPersonalizationUpdatedAt] = useState<string | null>(null);
@@ -149,8 +163,8 @@ export function ProfileOverviewScreen() {
 
         // Extract subscription info
         const subs = user.subscriptions ?? [];
-        const activeSub = subs.find((s: any) => s.status === "ACTIVE");
-        const unpaidSub = subs.find((s: any) => s.status === "UNPAID");
+        const activeSub = subs.find((s) => s.status === "ACTIVE");
+        const unpaidSub = subs.find((s) => s.status === "UNPAID");
         const currentSub = activeSub ?? unpaidSub ?? null;
 
         if (currentSub) {
@@ -474,7 +488,7 @@ export function ProfileOverviewScreen() {
                 </div>
                 <div className="rounded-[20px] bg-[#fafafa] p-5 border border-neutral-100 mb-5 shadow-inner">
                   <p className="text-[0.95rem] text-neutral-600 leading-relaxed font-medium">
-                    Rekomendasi menu mingguanmu disesuaikan untuk <span className="font-bold text-neutral-900 bg-white px-2 py-0.5 rounded-lg shadow-sm">{(profile as any).goals || healthMockData.goals}</span> dan menghindari <span className="font-bold text-neutral-900 bg-white px-2 py-0.5 rounded-lg shadow-sm">{(profile as any).allergies || healthMockData.allergies || "tidak ada"}</span>.
+                    Rekomendasi menu mingguanmu disesuaikan untuk <span className="font-bold text-neutral-900 bg-white px-2 py-0.5 rounded-lg shadow-sm">{profile.goals || healthMockData.goals}</span> dan menghindari <span className="font-bold text-neutral-900 bg-white px-2 py-0.5 rounded-lg shadow-sm">{profile.allergies || healthMockData.allergies || "tidak ada"}</span>.
                   </p>
                 </div>
                 <div className="flex items-center justify-between py-3.5 border-b border-neutral-100/80">
@@ -557,7 +571,7 @@ export function ProfileOverviewScreen() {
                       </div>
                       <span className="text-[0.85rem] font-bold text-neutral-500 uppercase tracking-wide">Tujuan</span>
                     </div>
-                    <p className="font-black text-neutral-900 text-[1.1rem] truncate">{(profile as any).goals || healthMockData.goals || "Not set"}</p>
+                    <p className="font-black text-neutral-900 text-[1.1rem] truncate">{profile.goals || healthMockData.goals || "Not set"}</p>
                   </div>
                 </div>
 
@@ -565,8 +579,8 @@ export function ProfileOverviewScreen() {
                   <div>
                     <p className="text-[0.9rem] font-bold text-neutral-400 uppercase tracking-wider mb-3">Preferensi makan</p>
                     <div className="flex flex-wrap gap-2.5">
-                      {(profile as any).dietPreference ? (
-                        <span className="inline-flex items-center px-4 py-2 rounded-xl bg-[#13b987]/10 text-[#13b987] text-[0.95rem] font-bold border border-[#13b987]/20 shadow-sm">{(profile as any).dietPreference}</span>
+                      {profile.dietPreference ? (
+                        <span className="inline-flex items-center px-4 py-2 rounded-xl bg-[#13b987]/10 text-[#13b987] text-[0.95rem] font-bold border border-[#13b987]/20 shadow-sm">{profile.dietPreference}</span>
                       ) : (
                         <span className="text-sm font-medium text-neutral-400 italic">Belum diisi</span>
                       )}
@@ -575,7 +589,7 @@ export function ProfileOverviewScreen() {
                   <div>
                     <p className="text-[0.9rem] font-bold text-neutral-400 uppercase tracking-wider mb-3">Alergi</p>
                     <div className="flex flex-wrap gap-2.5">
-                      {(profile as any).allergies ? parseArrayData((profile as any).allergies).map((allergy, idx) => (
+                      {profile.allergies ? parseArrayData(profile.allergies).map((allergy, idx) => (
                         <span key={idx} className="inline-flex items-center px-4 py-2 rounded-xl bg-red-50 text-red-600 text-[0.95rem] font-bold border border-red-100 shadow-sm">{allergy}</span>
                       )) : (
                          <span className="text-sm font-medium text-neutral-400 italic">Tidak ada alergi tercatat</span>

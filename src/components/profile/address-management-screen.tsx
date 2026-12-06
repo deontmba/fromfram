@@ -1,7 +1,6 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import { CustomerPage } from "@/components/ui/customer-page";

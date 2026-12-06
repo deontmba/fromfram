@@ -1,5 +1,6 @@
 import prisma from '@/lib/prisma';
 import { verifyRole } from '@/lib/auth';
+import { ledgerSuffix } from '@/lib/ingredientLedger';
 
 const getForecastServiceUrl = (reqHost?: string | null) => {
   if (reqHost) {
@@ -36,6 +37,98 @@ const getForecastHeaders = (extraHeaders?: Record<string, string>) => {
 
 const verifyAdmin = (userId: string) => verifyRole(userId, 'ADMIN');
 
+/** One forecast row as returned by the Python service (services/forecasting/schemas.py). */
+type ForecastItem = {
+  ingredient_id: string;
+  farmer_id?: string;
+  farmer_name?: string;
+  farmer_region?: string;
+  predicted_qty_kg?: number;
+  gross_demand_kg?: number;
+  current_stock_kg?: number;
+  confidence_score?: number;
+  price_per_kg?: number;
+};
+
+const MODEL_VERSION = 'linear_v1';
+
+/**
+ * Persists one forecast run: the farmer, the DemandForecastLog row and a DRAFT purchase order
+ * per ingredient. This is the only write path for forecasts; the Python service only predicts.
+ * POs already CONFIRMED, FULFILLED or CANCELLED are left untouched, so regenerating a week
+ * never rewrites what was ordered or received.
+ */
+async function saveForecast(weekStartDate: string, activeUserCount: number, forecasts: ForecastItem[]) {
+  const weekStart = new Date(weekStartDate);
+
+  for (const f of forecasts) {
+    try {
+      // Without a FarmerSupplyItem the model reuses the ingredient id as the farmer id.
+      const farmerId = f.farmer_id || f.ingredient_id;
+      const farmerName = f.farmer_name || 'Mitra Mandiri';
+      const farmerRegion = f.farmer_region || 'Jawa Barat';
+      const predictedQty = Number(f.predicted_qty_kg || 0);
+      const pricePerKg = Number(f.price_per_kg || 0);
+      const confidenceScore = Number(f.confidence_score || 0.6);
+
+      await prisma.farmer.upsert({
+        where: { id: farmerId },
+        update: { name: farmerName, region: farmerRegion },
+        create: {
+          id: farmerId,
+          name: farmerName,
+          region: farmerRegion,
+          commodityType: 'Bahan Baku Mitra',
+          isActive: true,
+        },
+      });
+
+      const logData = {
+        activeUserCount,
+        predictedQtyKg: predictedQty,
+        confidenceScore,
+        modelVersion: MODEL_VERSION,
+      };
+      const existingLog = await prisma.demandForecastLog.findFirst({
+        where: { ingredientId: f.ingredient_id, weekStartDate: weekStart },
+        select: { id: true },
+      });
+      if (existingLog) {
+        await prisma.demandForecastLog.update({ where: { id: existingLog.id }, data: logData });
+      } else {
+        await prisma.demandForecastLog.create({
+          data: { ingredientId: f.ingredient_id, weekStartDate: weekStart, ...logData },
+        });
+      }
+
+      const poKey = { farmerId, ingredientId: f.ingredient_id, weekStartDate: weekStart };
+      const existingPO = await prisma.farmerPurchaseOrder.findUnique({
+        where: { farmerId_ingredientId_weekStartDate: poKey },
+        select: { status: true },
+      });
+      if (existingPO && existingPO.status !== 'DRAFT') continue;
+
+      const poData = {
+        forecastedQtyKg: predictedQty,
+        orderedQtyKg: predictedQty,
+        pricePerKg,
+        totalPrice: predictedQty * pricePerKg,
+        grossForecastKg: Number(f.gross_demand_kg ?? predictedQty),
+        currentStockKg: Number(f.current_stock_kg ?? 0),
+        confidenceScore,
+      };
+      await prisma.farmerPurchaseOrder.upsert({
+        where: { farmerId_ingredientId_weekStartDate: poKey },
+        update: poData,
+        create: { ...poKey, ...poData, status: 'DRAFT' },
+      });
+    } catch (itemErr) {
+      // One bad row must not lose the rest of the run.
+      console.error(`[FORECAST] Error saving PO for ingredient ${f.ingredient_id}:`, itemErr);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Generate Forecast — calls Python ML service
 // ---------------------------------------------------------------------------
@@ -67,121 +160,16 @@ export async function generateForecast(
 
     const forecastData = await forecastRes.json();
 
-    // Auto-save to DB langsung via Prisma (Next.js server-side)
-    // agar tidak tergantung pada background call Python yang bisa gagal/timeout diam-diam di Vercel
+    // Saved here, in the same request, so a Vercel function never drops a background save.
     if (forecastData && Array.isArray(forecastData.forecasts)) {
-      const parsedWeek = new Date(weekStartDate);
-      const activeUsers = Number(forecastData.active_user_count || 0);
-
-      for (const f of forecastData.forecasts) {
-        try {
-          const farmerId = f.farmer_id || f.ingredient_id;
-          const farmerName = f.farmer_name || 'Mitra Mandiri';
-          const farmerRegion = f.farmer_region || 'Jawa Barat';
-
-          // 1. Pastikan Farmer ada
-          await (prisma as any).farmer.upsert({
-            where: { id: farmerId },
-            update: {
-              name: farmerName,
-              region: farmerRegion,
-            },
-            create: {
-              id: farmerId,
-              name: farmerName,
-              region: farmerRegion,
-              commodityType: 'Bahan Baku Mitra',
-              isActive: true,
-            },
-          });
-
-          // 2. Upsert DemandForecastLog
-          const existingLog = await (prisma as any).demandForecastLog.findFirst({
-            where: {
-              ingredientId: f.ingredient_id,
-              weekStartDate: parsedWeek,
-            },
-          });
-
-          if (existingLog) {
-            await (prisma as any).demandForecastLog.update({
-              where: { id: existingLog.id },
-              data: {
-                activeUserCount: activeUsers,
-                predictedQtyKg: Number(f.predicted_qty_kg || 0),
-                confidenceScore: Number(f.confidence_score || 0.6),
-                modelVersion: 'linear_v1',
-              },
-            });
-          } else {
-            await (prisma as any).demandForecastLog.create({
-              data: {
-                ingredientId: f.ingredient_id,
-                weekStartDate: parsedWeek,
-                activeUserCount: activeUsers,
-                predictedQtyKg: Number(f.predicted_qty_kg || 0),
-                confidenceScore: Number(f.confidence_score || 0.6),
-                modelVersion: 'linear_v1',
-              },
-            });
-          }
-
-          // 3. Upsert FarmerPurchaseOrder
-          const existingPO = await (prisma as any).farmerPurchaseOrder.findFirst({
-            where: {
-              farmerId,
-              ingredientId: f.ingredient_id,
-              weekStartDate: parsedWeek,
-            },
-          });
-
-          const predictedQty = Number(f.predicted_qty_kg || 0);
-          const pricePerKg = Number(f.price_per_kg || 0);
-          const grossForecast = Number(f.gross_demand_kg ?? predictedQty);
-          const currentStock = Number(f.current_stock_kg ?? 0);
-          const confScore = Number(f.confidence_score || 0.6);
-
-          if (existingPO) {
-            await (prisma as any).farmerPurchaseOrder.update({
-              where: { id: existingPO.id },
-              data: {
-                forecastedQtyKg: predictedQty,
-                orderedQtyKg: predictedQty,
-                pricePerKg,
-                totalPrice: predictedQty * pricePerKg,
-                grossForecastKg: grossForecast,
-                currentStockKg: currentStock,
-                confidenceScore: confScore,
-              },
-            });
-          } else {
-            await (prisma as any).farmerPurchaseOrder.create({
-              data: {
-                farmerId,
-                ingredientId: f.ingredient_id,
-                weekStartDate: parsedWeek,
-                forecastedQtyKg: predictedQty,
-                orderedQtyKg: predictedQty,
-                pricePerKg,
-                totalPrice: predictedQty * pricePerKg,
-                grossForecastKg: grossForecast,
-                currentStockKg: currentStock,
-                status: 'DRAFT',
-                confidenceScore: confScore,
-              },
-            });
-          }
-        } catch (itemErr) {
-          console.error(`[FORECAST] Error saving PO for ingredient ${f.ingredient_id}:`, itemErr);
-        }
-      }
+      await saveForecast(weekStartDate, Number(forecastData.active_user_count || 0), forecastData.forecasts);
     }
 
     return { data: forecastData, status: 200 };
   } catch (err: unknown) {
-    const e = err as any;
-    const isConnRefused = 
-      e?.code === 'ECONNREFUSED' || 
+    const e = err as { name?: string; code?: string; message?: string; cause?: { code?: string } };
+    const isConnRefused =
+      e?.code === 'ECONNREFUSED' ||
       e?.cause?.code === 'ECONNREFUSED' ||
       e?.message?.includes('fetch failed');
 
@@ -210,12 +198,7 @@ export async function getWeeklyForecast(userId: string, weekStartDate: string) {
   const authError = await verifyAdmin(userId);
   if (authError) return authError;
 
-  // Guard: model belum ada jika prisma generate belum dijalankan
-  if (!(prisma as any).farmerPurchaseOrder) {
-    return { data: [], status: 200 };
-  }
-
-  const orders = await (prisma as any).farmerPurchaseOrder.findMany({
+  const orders = await prisma.farmerPurchaseOrder.findMany({
     where: { weekStartDate: new Date(weekStartDate) },
     include: {
       farmer: true,
@@ -229,8 +212,13 @@ export async function getWeeklyForecast(userId: string, weekStartDate: string) {
 
   // Group by Provinsi / Wilayah, pastikan setiap ingredient unik (tidak ada duplikasi baris PO)
   const seenInProvince = new Set<string>();
+  type RegionGroup = {
+    regionName: string;
+    farmer: { id: string; name: string; region: string; commodityType: string };
+    purchaseOrders: typeof orders;
+  };
 
-  const grouped = orders.reduce((acc: Record<string, any>, curr: any) => {
+  const grouped = orders.reduce((acc: Record<string, RegionGroup>, curr) => {
     const rawOrigin = curr.ingredient?.origin || curr.farmer?.region || 'Lainnya';
     const province = extractProvince(rawOrigin);
     const dedupKey = `${province}_${curr.ingredientId}`;
@@ -267,16 +255,20 @@ export async function confirmPO(userId: string, poId: string, orderedQtyKg?: num
   const authError = await verifyAdmin(userId);
   if (authError) return authError;
 
-  const existing = await (prisma as any).farmerPurchaseOrder.findUnique({ where: { id: poId } });
+  const existing = await prisma.farmerPurchaseOrder.findUnique({ where: { id: poId } });
   if (!existing) return { error: `Purchase Order dengan ID ${poId} tidak ditemukan.`, status: 404 };
+  // A CANCELLED PO may be reopened. Re-confirming a FULFILLED one would let it be fulfilled (and stocked) twice.
+  if (existing.status === 'CONFIRMED' || existing.status === 'FULFILLED') {
+    return { error: `Purchase Order ini sudah berstatus ${existing.status}.`, status: 400 };
+  }
 
   const finalQty = orderedQtyKg !== undefined ? orderedQtyKg : Number(existing.orderedQtyKg);
   const finalPrice = finalQty * Number(existing.pricePerKg);
 
-  const updated = await (prisma as any).farmerPurchaseOrder.update({
+  const updated = await prisma.farmerPurchaseOrder.update({
     where: { id: poId },
     data: {
-      status: 'CONFIRMED' as const,
+      status: 'CONFIRMED',
       confirmedAt: new Date(),
       orderedQtyKg: finalQty,
       totalPrice: finalPrice,
@@ -294,13 +286,13 @@ export async function confirmAllPO(userId: string, weekStartDate: string) {
   const authError = await verifyAdmin(userId);
   if (authError) return authError;
 
-  const result = await (prisma as any).farmerPurchaseOrder.updateMany({
+  const result = await prisma.farmerPurchaseOrder.updateMany({
     where: {
       weekStartDate: new Date(weekStartDate),
-      status: 'DRAFT' as const,
+      status: 'DRAFT',
     },
     data: {
-      status: 'CONFIRMED' as const,
+      status: 'CONFIRMED',
       confirmedAt: new Date(),
     },
   });
@@ -316,12 +308,16 @@ export async function cancelPO(userId: string, poId: string) {
   const authError = await verifyAdmin(userId);
   if (authError) return authError;
 
-  const existing = await (prisma as any).farmerPurchaseOrder.findUnique({ where: { id: poId } });
+  const existing = await prisma.farmerPurchaseOrder.findUnique({ where: { id: poId } });
   if (!existing) return { error: `Purchase Order dengan ID ${poId} tidak ditemukan.`, status: 404 };
+  // A fulfilled PO already added stock; cancelling it would leave the ledger inconsistent.
+  if (existing.status === 'FULFILLED' || existing.status === 'CANCELLED') {
+    return { error: `Purchase Order ini sudah berstatus ${existing.status}.`, status: 400 };
+  }
 
-  const updated = await (prisma as any).farmerPurchaseOrder.update({
+  const updated = await prisma.farmerPurchaseOrder.update({
     where: { id: poId },
-    data: { status: 'CANCELLED' as const },
+    data: { status: 'CANCELLED' },
   });
 
   return { data: updated, status: 200 };
@@ -399,8 +395,8 @@ export async function fulfillPO(
     ? actualReceivedQtyKg
     : Number(po.orderedQtyKg);
 
-  const randomSuffix = crypto.randomUUID().slice(0, 8).toUpperCase(); // unique code column: 4 random digits collided
-  const ledgerCode = `#BB-PO-${String(randomSuffix).padStart(4, '0')}`;
+  const randomSuffix = ledgerSuffix();
+  const ledgerCode = `#BB-PO-${randomSuffix}`;
   const refCode = `PO/${po.farmer.name.replace(/\s+/g, '-').toUpperCase()}/${randomSuffix}`;
 
   const result = await prisma.$transaction(async (tx) => {

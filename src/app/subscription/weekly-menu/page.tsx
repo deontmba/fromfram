@@ -1,44 +1,17 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, MapPin, Minus, Plus, Sparkles, UtensilsCrossed, X } from "lucide-react";
-import {
-  CheckoutLayout,
-  cardClass,
-  primaryButtonClass,
-  secondaryButtonClass,
-} from "@/components/subscription/checkout-layout";
+import { Check, MapPin, Sparkles, X } from "lucide-react";
+import { CheckoutLayout, cardClass, primaryButtonClass, secondaryButtonClass } from "@/components/subscription/checkout-layout";
+import type { Recipe } from "@/components/subscription/weekly-menu/types";
+import { DetailModal } from "@/components/subscription/weekly-menu/DetailModal";
+import { MenuCard } from "@/components/subscription/weekly-menu/MenuCard";
+import { getEndOfWeek, getStartOfWeek, type DayKey } from "@/lib/week";
 
-type DayKey = "SENIN" | "SELASA" | "RABU" | "KAMIS" | "JUMAT" | "SABTU" | "MINGGU";
 type MealType = "lunch" | "dinner";
 type CategoryFilter = "all" | "tinggi-protein" | "rendah-karbo" | "sup-hangat";
-
-type Recipe = {
-  id: string;
-  name: string;
-  description?: string;
-  calories: number;
-  protein: number;
-  carbs?: number;
-  fat?: number;
-  fiber?: number;
-  sodium?: number;
-  sugar?: number;
-  servings: number;
-  imageUrl?: string;
-  goalTags?: string[];
-  dietaryTags?: string[];
-  cookingTags?: string[];
-  ingredients?: Array<{
-    name: string;
-    isAllergen: boolean;
-    quantity: number;
-    unit: string;
-  }>;
-};
 
 type AddressData = {
   id: string;
@@ -87,32 +60,6 @@ const mealTypes: Array<{ key: MealType; label: string }> = [
   { key: "dinner", label: "Makan Malam" },
 ];
 
-function RecipeImage({ recipe, sizes }: { recipe: Recipe; sizes: string }) {
-  return recipe.imageUrl ? (
-    <Image src={recipe.imageUrl} alt={recipe.name} fill sizes={sizes} className="object-cover" />
-  ) : (
-    <div className="flex h-full items-center justify-center text-neutral-400">
-      <UtensilsCrossed aria-hidden="true" className="h-8 w-8" />
-    </div>
-  );
-}
-
-function getStartOfWeek(date: Date) {
-  const value = new Date(date);
-  value.setHours(0, 0, 0, 0);
-  const day = value.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  value.setDate(value.getDate() + diff);
-  return value;
-}
-
-function getEndOfWeek(date: Date) {
-  const value = getStartOfWeek(date);
-  value.setDate(value.getDate() + 6);
-  value.setHours(23, 59, 59, 999);
-  return value;
-}
-
 function formatWeekRange(start: Date, end: Date) {
   return {
     start: start.toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }),
@@ -124,191 +71,6 @@ function getAddressLabel(addressId: string | undefined, addresses: AddressData[]
   if (!addressId) return null;
   const addr = addresses.find((a) => a.id === addressId);
   return addr ? addr.label : null;
-}
-
-// ---------- Detail Modal ----------
-function DetailModal({
-  recipe,
-  isSelected,
-  onClose,
-  onToggleSelect,
-}: {
-  recipe: Recipe;
-  isSelected: boolean;
-  onClose: () => void;
-  onToggleSelect: () => void;
-}) {
-  const nutrients: Array<[string, number | undefined, string]> = [
-    ["Kalori", recipe.calories, "kkal"],
-    ["Protein", recipe.protein, "g"],
-    ["Karbo", recipe.carbs, "g"],
-    ["Lemak", recipe.fat, "g"],
-    ["Serat", recipe.fiber, "g"],
-    ["Gula", recipe.sugar, "g"],
-    ["Natrium", recipe.sodium, "mg"],
-  ];
-
-  return (
-    <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-neutral-900/50 p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div role="dialog" aria-modal="true" aria-label={recipe.name} className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="relative h-52 shrink-0 bg-neutral-100">
-          <RecipeImage recipe={recipe} sizes="512px" />
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup"
-            className="absolute right-3 top-3 grid h-9 w-9 place-items-center rounded-full bg-white/90 text-neutral-700 shadow transition hover:bg-white"
-          >
-            <X aria-hidden="true" className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-5">
-          <h3 className="text-xl font-bold leading-tight text-neutral-900">{recipe.name}</h3>
-          {recipe.description ? <p className="mt-2 text-sm leading-6 text-neutral-600">{recipe.description}</p> : null}
-
-          <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-neutral-400">Nilai gizi per porsi</p>
-          <dl className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4">
-            {nutrients
-              .filter(([, value]) => value !== undefined)
-              .map(([label, value, unit]) => (
-                <div key={label} className="rounded-xl bg-neutral-50 px-3 py-2">
-                  <dt className="text-xs text-neutral-500">{label}</dt>
-                  <dd className="text-sm font-semibold text-neutral-900">
-                    {value} <span className="font-normal text-neutral-500">{unit}</span>
-                  </dd>
-                </div>
-              ))}
-          </dl>
-
-          {recipe.ingredients && recipe.ingredients.length > 0 ? (
-            <>
-              <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-neutral-400">Bahan</p>
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {recipe.ingredients.map((ing, i) => (
-                  <li
-                    key={i}
-                    className={`rounded-full px-2.5 py-1 text-xs ${
-                      ing.isAllergen ? "bg-amber-50 text-amber-800 ring-1 ring-amber-200" : "bg-neutral-100 text-neutral-700"
-                    }`}
-                  >
-                    {ing.name} {ing.quantity} {ing.unit}
-                    {ing.isAllergen ? <span className="ml-1 font-semibold">(alergen)</span> : null}
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-        </div>
-
-        <div className="border-t border-neutral-100 p-4">
-          <button
-            type="button"
-            onClick={() => {
-              onToggleSelect();
-              onClose();
-            }}
-            className={`h-11 w-full rounded-xl text-[0.95rem] font-semibold transition ${
-              isSelected
-                ? "border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50"
-                : "bg-[#13b987] text-white hover:bg-[#0f996f]"
-            }`}
-          >
-            {isSelected ? "Batal pilih" : "Pilih menu ini"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ---------- Menu Card ----------
-function MenuCard({
-  recipe,
-  portions,
-  maxPortions,
-  onSelect,
-  onOpenDetail,
-}: {
-  recipe: Recipe;
-  portions: number;
-  maxPortions: number;
-  onSelect: (recipeId: string, portions: number) => void;
-  onOpenDetail: (recipe: Recipe) => void;
-}) {
-  const isSelected = portions > 0;
-  const isDisabled = !isSelected && maxPortions <= 0;
-
-  return (
-    <article
-      className={`flex flex-col overflow-hidden rounded-2xl border bg-white transition ${
-        isSelected
-          ? "border-[#13b987] ring-1 ring-[#13b987]"
-          : isDisabled
-            ? "border-neutral-200 opacity-50"
-            : "border-neutral-200 hover:border-neutral-300 hover:shadow-[0_8px_20px_rgba(15,23,42,0.06)]"
-      }`}
-    >
-      <button type="button" onClick={() => onOpenDetail(recipe)} className="relative aspect-[4/3] w-full bg-neutral-100 text-left" aria-label={`Detail ${recipe.name}`}>
-        <RecipeImage recipe={recipe} sizes="(min-width: 1280px) 20vw, (min-width: 640px) 33vw, 50vw" />
-        {isSelected ? (
-          <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-[#13b987] px-2 py-0.5 text-xs font-semibold text-white">
-            <Check aria-hidden="true" className="h-3 w-3" strokeWidth={3} />
-            {portions} porsi
-          </span>
-        ) : null}
-      </button>
-
-      <div className="flex flex-1 flex-col p-3">
-        <h3 className="line-clamp-2 text-sm font-semibold leading-snug text-neutral-900">{recipe.name}</h3>
-        <p className="mt-1 text-xs text-neutral-500">
-          {recipe.calories} kkal · {recipe.protein} g protein
-        </p>
-        <button type="button" onClick={() => onOpenDetail(recipe)} className="mt-1 w-fit text-xs font-medium text-[#07845e] hover:underline">
-          Lihat detail
-        </button>
-
-        <div className="mt-auto pt-3">
-          {isSelected ? (
-            <div className="flex items-center justify-between rounded-xl border border-neutral-200">
-              <button
-                type="button"
-                aria-label="Kurangi porsi"
-                onClick={() => onSelect(recipe.id, Math.max(0, portions - 1))}
-                className="grid h-9 w-10 place-items-center text-neutral-700 transition hover:bg-neutral-50"
-              >
-                <Minus aria-hidden="true" className="h-4 w-4" />
-              </button>
-              <span className="text-sm font-semibold text-neutral-900">{portions}</span>
-              <button
-                type="button"
-                aria-label="Tambah porsi"
-                onClick={() => onSelect(recipe.id, Math.min(maxPortions, portions + 1))}
-                disabled={portions >= maxPortions}
-                className="grid h-9 w-10 place-items-center text-neutral-700 transition hover:bg-neutral-50 disabled:opacity-30"
-              >
-                <Plus aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              disabled={isDisabled}
-              onClick={() => !isDisabled && onSelect(recipe.id, 1)}
-              className="h-9 w-full rounded-xl bg-[#13b987] text-sm font-semibold text-white transition hover:bg-[#0f996f] disabled:cursor-not-allowed disabled:bg-neutral-200 disabled:text-neutral-400"
-            >
-              Pilih Menu Ini
-            </button>
-          )}
-        </div>
-      </div>
-    </article>
-  );
 }
 
 // ---------- Main Page ----------

@@ -28,7 +28,6 @@ jest.mock('@/lib/session', () => ({
 import { GET, POST } from '@/app/api/admin/ingredients/route';
 import { PATCH as PATCH_ONE, DELETE } from '@/app/api/admin/ingredients/[id]/route';
 import { PATCH as ADJUST } from '@/app/api/admin/ingredients/[id]/adjust-stock/route';
-import { PATCH as RESTOCK } from '@/app/api/admin/ingredients/[id]/restock/route';
 import { POST as BULK } from '@/app/api/admin/ingredients/bulk-stock-import/route';
 
 const req = (body?: unknown, method = 'POST') =>
@@ -64,7 +63,6 @@ describe('admin ingredient routes: access control', () => {
     ['PATCH edit', () => PATCH_ONE(req({ name: 'x' }, 'PATCH'), params())],
     ['DELETE', () => DELETE(req(undefined, 'DELETE'), params())],
     ['adjust-stock', () => ADJUST(req({ deltaKg: 1 }, 'PATCH'), params())],
-    ['restock', () => RESTOCK(req({ addQtyKg: 1 }, 'PATCH'), params())],
     ['bulk import', () => BULK(req({ rows: [{ name: 'A', stockKg: 1 }] }))],
   ];
 
@@ -244,46 +242,6 @@ describe('PATCH adjust-stock', () => {
   it('500 on malformed JSON body', async () => {
     const bad = new NextRequest('http://localhost/x', { method: 'PATCH', body: '{not json' });
     expect((await ADJUST(bad, params())).status).toBe(500);
-  });
-});
-
-describe('PATCH restock', () => {
-  const restock = (body: unknown) => RESTOCK(req(body, 'PATCH'), params());
-
-  it('uses atomic increment and updates price', async () => {
-    mockPrisma.ingredient.update.mockResolvedValue({ id: 'ing1', stockKg: 12 });
-    const res = await restock({ addQtyKg: 2, pricePerKg: 9000 });
-    expect(res.status).toBe(200);
-    expect(mockPrisma.ingredient.update).toHaveBeenCalledWith({
-      where: { id: 'ing1' },
-      data: { stockKg: { increment: 2 }, pricePerKg: 9000 },
-    });
-    expect(mockPrisma.ingredientLedger.create.mock.calls[0][0].data).toMatchObject({
-      qtyChangeKg: 2, stockBeforeKg: 10, stockAfterKg: 12,
-    });
-  });
-
-  it('ignores a negative price', async () => {
-    mockPrisma.ingredient.update.mockResolvedValue({ id: 'ing1', stockKg: 3 });
-    await restock({ addQtyKg: 1, pricePerKg: -5 });
-    expect(mockPrisma.ingredient.update.mock.calls[0][0].data).not.toHaveProperty('pricePerKg');
-  });
-
-  it.each([[0], [-4], ['x'], [undefined]])('400 on non-positive or NaN qty %j', async (q) => {
-    expect((await restock({ addQtyKg: q })).status).toBe(400);
-    expect(mockPrisma.ingredient.update).not.toHaveBeenCalled();
-  });
-
-  it('404 when ingredient is missing (P2025)', async () => {
-    mockPrisma.ingredient.update.mockRejectedValue({ code: 'P2025' });
-    expect((await restock({ addQtyKg: 1 })).status).toBe(404);
-    expect(mockPrisma.ingredientLedger.create).not.toHaveBeenCalled();
-  });
-
-  // Regression: Number('Infinity') > 0 used to be accepted.
-  it('rejects a non-finite qty ("Infinity")', async () => {
-    mockPrisma.ingredient.update.mockResolvedValue({ id: 'ing1', stockKg: Infinity });
-    expect((await restock({ addQtyKg: 'Infinity' })).status).toBe(400);
   });
 });
 

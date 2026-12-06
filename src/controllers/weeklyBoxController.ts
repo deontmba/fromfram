@@ -1,5 +1,5 @@
 import prisma from '@/lib/prisma';
-import { addDays, atJakartaTime } from '@/lib/week';
+import { createAddressResolver, deliveryDateFor } from '@/lib/deliverySchedule';
 import { refreshSubscriptionStatus } from '@/controllers/subscriptionController';
 
 export async function getAllWeeklyBoxes(userId: string) {
@@ -162,17 +162,7 @@ export async function lockCurrentWeeklyBox(userId: string) {
     where: { userId },
     select: { dayOfWeek: true, mealType: true, addressId: true },
   });
-  const scheduledAddress = new Map(schedules.map((s) => [`${s.dayOfWeek}:${s.mealType}`, s.addressId]));
-
-  const dayOffsets: Record<string, number> = {
-    SENIN: 0,
-    SELASA: 1,
-    RABU: 2,
-    KAMIS: 3,
-    JUMAT: 4,
-    SABTU: 5,
-    MINGGU: 6,
-  };
+  const addressFor = createAddressResolver(schedules, address.id);
 
   const updatedBox = await prisma.$transaction(async (tx) => {
     // 1. Kunci weekly box — conditional, so a second concurrent lock creates no duplicate deliveries
@@ -185,16 +175,11 @@ export async function lockCurrentWeeklyBox(userId: string) {
     // 2. Buat delivery untuk masing-masing meal selection
     if (box.mealSelections.length > 0) {
       const deliveryData = box.mealSelections.map((sel) => {
-        const offset = dayOffsets[sel.dayOfWeek] ?? 0;
-        const isLunch = sel.mealType === 'LUNCH';
-        // 11:30 / 17:30 Jakarta time
-        const deliveryDate = atJakartaTime(addDays(box.weekStartDate, offset), isLunch ? 11 : 17, 30);
-
         return {
           userId,
           weeklyBoxId: box.id,
-          addressId: scheduledAddress.get(`${sel.dayOfWeek}:${sel.mealType}`) ?? address.id,
-          deliveryDate,
+          addressId: addressFor(sel.dayOfWeek, sel.mealType),
+          deliveryDate: deliveryDateFor(box.weekStartDate, sel.dayOfWeek, sel.mealType),
           mealType: sel.mealType,
           status: 'PREPARING' as const,
         };

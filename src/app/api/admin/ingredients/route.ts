@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { verifyAdminRequest as verifyAdmin } from '@/lib/auth';
+import { prismaErrorCode } from '@/lib/errors';
+import { adminLedgerCodes } from '@/lib/ingredientLedger';
 
 
 // GET all ingredients with stock info (for admin)
@@ -55,17 +57,12 @@ export async function POST(req: NextRequest) {
     });
 
     // Otomatis catat bahan baku baru di IngredientLedger
-    const randomSuffix = crypto.randomUUID().slice(0, 8).toUpperCase(); // unique code column: 4 random digits collided
-    const code = `#BB-2026-${String(randomSuffix).padStart(4, '0')}`;
-    const refCode = `TIK/IN/${randomSuffix}`;
-
     await prisma.ingredientLedger.create({
       data: {
         ingredientId: ingredient.id,
         sourceType: 'ADMIN_EDIT',
         status: 'COMPLETED',
-        code,
-        referenceCode: refCode,
+        ...adminLedgerCodes('IN'),
         adminUserId: auth.userId,
         qtyChangeKg: initialStock,
         stockBeforeKg: 0,
@@ -77,8 +74,8 @@ export async function POST(req: NextRequest) {
     });
 
     return NextResponse.json({ data: ingredient }, { status: 201 });
-  } catch (error: any) {
-    if (error?.code === 'P2002') {
+  } catch (error) {
+    if (prismaErrorCode(error) === 'P2002') {
       return NextResponse.json({ error: 'Nama bahan baku sudah terdaftar di sistem.' }, { status: 409 });
     }
     console.error('[ADMIN INGREDIENTS POST ERROR]', error);

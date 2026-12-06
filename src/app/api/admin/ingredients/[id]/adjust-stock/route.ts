@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import prisma from '@/lib/prisma';
 import { verifyAdminRequest as verifyAdmin } from '@/lib/auth';
+import { adminLedgerCodes, formatAdjustStockNote, stockLedgerStatus, stockReference } from '@/lib/ingredientLedger';
 
 
 // PATCH /api/admin/ingredients/[id]/adjust-stock
@@ -34,39 +35,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     const updated = await prisma.ingredient.findUniqueOrThrow({ where: { id } });
     const newStock = updated.stockKg;
-    const existing = { stockKg: newStock - deltaKg };
-
-    // Format catatan mutasi lengkap dengan alasan/keterangan
-    const randomSuffix = crypto.randomUUID().slice(0, 8).toUpperCase();
-    const code = `#BB-2026-${String(randomSuffix).padStart(4, '0')}`;
-    const refCode = deltaKg > 0 ? `TIK/IN/${randomSuffix}` : `TIK/OUT/${randomSuffix}`;
-    const status = deltaKg > 0 ? 'COMPLETED' : 'SIAP_PAKAI';
-
-    // Rangkai keterangan mutasi
-    let formattedNotes = '';
-    const reasonPrefix = reasonCategory ? `[${reasonCategory}] ` : '';
-    if (customNotes) {
-      formattedNotes = `${reasonPrefix}${customNotes}`;
-    } else if (reasonCategory) {
-      formattedNotes = `${reasonPrefix}${deltaKg > 0 ? 'Penambahan stok' : 'Pengurangan stok'} (${deltaKg > 0 ? '+' : ''}${deltaKg.toFixed(2)} kg)`;
-    } else {
-      formattedNotes = deltaKg > 0
-        ? `Penambahan stok presisi oleh Admin (+${deltaKg.toFixed(2)} kg)`
-        : `Pengurangan stok presisi oleh Admin (${deltaKg.toFixed(2)} kg)`;
-    }
 
     await prisma.ingredientLedger.create({
       data: {
         ingredientId: id,
         sourceType: 'ADMIN_EDIT',
-        status,
-        code,
-        referenceCode: refCode,
+        status: stockLedgerStatus(deltaKg),
+        ...adminLedgerCodes(stockReference(deltaKg)),
         adminUserId: auth.userId,
         qtyChangeKg: deltaKg,
-        stockBeforeKg: existing.stockKg,
+        stockBeforeKg: newStock - deltaKg,
         stockAfterKg: newStock,
-        notes: formattedNotes,
+        notes: formatAdjustStockNote(deltaKg, reasonCategory, customNotes),
       },
     }).catch((ledgerErr: unknown) => {
       console.warn('[LEDGER WRITE WARNING]', ledgerErr);

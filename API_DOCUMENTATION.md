@@ -193,7 +193,7 @@ Menggunakan upsert — jika belum ada akan dibuat, jika sudah ada akan diupdate.
 
 ## Transactions
 
-### `GET /api/transactions`
+### `GET /api/user/transactions`
 Mengambil semua transaction milik user yang sedang login.
 
 **Auth**
@@ -206,7 +206,7 @@ Mengambil semua transaction milik user yang sedang login.
 **Response contoh**
 ```json
 {
-  "data": [
+  "transactions": [
     {
       "id": "txn_123",
       "userId": "user_123",
@@ -214,12 +214,7 @@ Mengambil semua transaction milik user yang sedang login.
       "status": "PENDING",
       "qrisCode": "QRIS-DUMMY-1713500000000-ab12cd34",
       "paidAt": null,
-      "createdAt": "2026-04-19T10:00:00.000Z",
-      "user": {
-        "id": "user_123",
-        "name": "Budi Santoso",
-        "email": "budi@example.com"
-      }
+      "createdAt": "2026-04-19T10:00:00.000Z"
     }
   ]
 }

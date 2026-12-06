@@ -1,23 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { ConfidenceBadge } from './ConfidenceBadge';
-import { PackageCheck } from 'lucide-react';
+import { MapPin, PackageCheck } from 'lucide-react';
 import styles from '../operations/role-portal-screen.module.css';
+import type { ForecastPurchaseOrder } from './types';
+import { formatRupiah } from '@/lib/format';
 
-export function IngredientRow({ item, onConfirm, onOpenFulfill }: any) {
+export function IngredientRow({
+  item,
+  onConfirm,
+  onOpenFulfill,
+}: {
+  item: ForecastPurchaseOrder;
+  onConfirm: (poId: string, orderedQtyKg: number) => Promise<void>;
+  onOpenFulfill?: (item: ForecastPurchaseOrder) => void;
+}) {
   const isFulfilled = item.status === 'FULFILLED';
   const isConfirmed = item.status === 'CONFIRMED';
   const isLocked = isConfirmed || isFulfilled;
   const currentStock = Number(item.currentStockKg ?? item.ingredient?.stockKg ?? 0);
   const grossDemand = Number(item.grossForecastKg ?? item.forecastedQtyKg ?? 0);
-  const [qty, setQty] = useState(item.orderedQtyKg);
+  const [qty, setQty] = useState(String(item.orderedQtyKg));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    setQty(item.orderedQtyKg);
+    setQty(String(item.orderedQtyKg));
   }, [item.orderedQtyKg]);
-
-  const formatCurrency = (val: number) =>
-    new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val);
 
   const handleConfirm = async () => {
     setIsSubmitting(true);
@@ -43,14 +50,17 @@ export function IngredientRow({ item, onConfirm, onOpenFulfill }: any) {
       </td>
       <td>
         <span style={{ fontWeight: 600, color: '#334155', display: 'block', fontSize: '0.84rem' }}>{supplierName}</span>
-        <span className={styles.cellSub}>📍 {originLocation}</span>
+        <span className={styles.cellSub} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+          <MapPin size={12} aria-hidden="true" />
+          {originLocation}
+        </span>
       </td>
       <td className={`${styles.alignRight} ${styles.nowrap}`}>{grossDemand.toFixed(1)} kg</td>
       <td className={`${styles.alignRight} ${styles.nowrap} ${styles.tableKey}`}>{Number(item.forecastedQtyKg).toFixed(1)} kg</td>
-      <td><ConfidenceBadge score={item.confidenceScore} /></td>
-      <td className={`${styles.alignRight} ${styles.nowrap}`}>{formatCurrency(item.pricePerKg)}</td>
+      <td><ConfidenceBadge score={item.confidenceScore ?? 0} /></td>
+      <td className={`${styles.alignRight} ${styles.nowrap}`}>{formatRupiah(item.pricePerKg)}</td>
       <td className={`${styles.alignRight} ${styles.nowrap} ${styles.tableKey}`}>
-        {formatCurrency(item.pricePerKg * (isLocked ? item.orderedQtyKg : qty))}
+        {formatRupiah(item.pricePerKg * (isLocked ? item.orderedQtyKg : Number(qty)))}
       </td>
       <td>
         {isFulfilled ? (

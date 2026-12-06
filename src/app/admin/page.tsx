@@ -1,5 +1,5 @@
-import { RolePortalScreen } from "@/components/operations/role-portal-screen";
+import { AdminPortalScreen } from "@/components/operations/role-portal-screen";
 
 export default function AdminPage() {
-  return <RolePortalScreen role="admin" />;
+  return <AdminPortalScreen />;
 }

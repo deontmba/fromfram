@@ -1,4 +1,3 @@
-import React from 'react';
 import styles from '../operations/role-portal-screen.module.css';
 
 export function ConfidenceBadge({ score }: { score: number }) {

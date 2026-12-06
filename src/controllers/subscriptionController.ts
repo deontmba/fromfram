@@ -1,7 +1,8 @@
 import prisma from '@/lib/prisma';
 import { PlanType } from '@prisma/client';
-import { DAYS_OF_WEEK, DayKey, addDays, atJakartaTime, getEndOfWeek, getNextWeekStart, getStartOfWeek } from '@/lib/week';
+import { DAYS_OF_WEEK, addDays, atJakartaTime, getEndOfWeek, getNextWeekStart, getStartOfWeek } from '@/lib/week';
 import { CreateSubscriptionInput } from '@/schemas';
+import { distinctSlots, findUnavailableRecipe, type MealSelectionInput } from '@/lib/mealSelection';
 
 const subscriptionSelect = {
   id: true,
@@ -456,7 +457,7 @@ export async function getWeeklyMenu() {
 
 export async function saveWeeklyMenuSelections(
   userId: string,
-  input: { mealSelections: { day: DayKey; mealType: 'LUNCH' | 'DINNER'; serving?: number; recipeId: string }[]; weekStartDate: string | Date }
+  input: { mealSelections: MealSelectionInput[]; weekStartDate: string | Date }
 ) {
   const { mealSelections, weekStartDate } = input;
 
@@ -483,13 +484,12 @@ export async function saveWeeklyMenuSelections(
     return { error: 'Weekly menu belum tersedia untuk minggu ini.', status: 404 };
   }
 
-  for (const selection of mealSelections) {
-    if (!availableRecipeIds.has(selection.recipeId)) {
-      return {
-        error: `Resep ${selection.recipeId} tidak tersedia di weekly menu minggu ini.`,
-        status: 400,
-      };
-    }
+  const unavailableRecipeId = findUnavailableRecipe(mealSelections, availableRecipeIds);
+  if (unavailableRecipeId) {
+    return {
+      error: `Resep ${unavailableRecipeId} tidak tersedia di weekly menu minggu ini.`,
+      status: 400,
+    };
   }
 
   const existingWeeklyBox = await prisma.weeklyBox.findFirst({
@@ -554,27 +554,21 @@ export async function saveWeeklyMenuSelections(
     return { error: 'WeeklyBox gagal dipersiapkan untuk penyimpanan menu.', status: 500 };
   }
 
-  // Group selections by (day, mealType) for efficient delete+recreate
-  const dayMealKeys = [...new Set(
-    mealSelections.map(({ day, mealType }) => `${day}:${mealType}`)
-  )];
-
+  const boxId = weeklyBoxId;
   await prisma.$transaction(async (tx) => {
-    // Delete existing selections for each (day, mealType) being submitted
-    for (const key of dayMealKeys) {
-      const [day, mealType] = key.split(':') as [string, string];
+    // Each submitted day + meal slot is replaced as a whole.
+    for (const { day, mealType } of distinctSlots(mealSelections)) {
       await tx.mealSelection.deleteMany({
-        where: { weeklyBoxId: weeklyBoxId!, dayOfWeek: day as never, mealType: mealType as never },
+        where: { weeklyBoxId: boxId, dayOfWeek: day, mealType },
       });
     }
 
-    // Create all new selections with serving counts
     await tx.mealSelection.createMany({
       data: mealSelections.map(({ day, mealType, recipeId, serving }) => ({
-        weeklyBoxId: weeklyBoxId!,
+        weeklyBoxId: boxId,
         recipeId,
-        dayOfWeek: day as never,
-        mealType: mealType as never,
+        dayOfWeek: day,
+        mealType,
         serving: serving ?? 1,
       })),
     });

@@ -12,10 +12,7 @@ import type {
 } from "../hooks/useNutritionistData";
 import { ConfirmDialog } from "@/components/profile/confirm-dialog";
 import styles from "../../operations/role-portal-screen.module.css";
-
-function clsx(...tokens: Array<string | false | null | undefined>) {
-  return tokens.filter(Boolean).join(" ");
-}
+import { clsx } from "@/lib/clsx";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -51,7 +48,7 @@ type Props = {
   onAdd: (form: MenuFormData) => Promise<boolean>;
   onDelete: (id: string) => Promise<boolean>;
   onDeleteWeek: (weekStartDate: string) => Promise<boolean>;
-  onAutoGenerate: () => Promise<{ success: boolean; message: string }>;
+  onAutoGenerate: () => Promise<{ success: boolean; message: string; weekStartDate?: string }>;
 };
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -81,10 +78,10 @@ export function WeeklyMenuTab({
     setIsGenerating(true);
     const res = await onAutoGenerate();
     setIsGenerating(false);
-    if (res.success && (res as any).weekStartDate) {
+    if (res.success && res.weekStartDate) {
       setYearFilter("all");
       setMonthFilter("all");
-      setExpandedWeekStart((res as any).weekStartDate);
+      setExpandedWeekStart(res.weekStartDate);
     }
     setCustomAlert({
       title: res.success ? "Generasi Berhasil" : "Gagal Meng-generate",
