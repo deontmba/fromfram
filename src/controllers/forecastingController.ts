@@ -3,9 +3,12 @@ import { verifyRole } from '@/lib/auth';
 import { ledgerSuffix } from '@/lib/ingredientLedger';
 
 const getForecastServiceUrl = (reqHost?: string | null) => {
+  const isLocalHost = reqHost && (reqHost.includes('localhost') || reqHost.includes('127.0.0.1'));
+  if (isLocalHost) {
+    return process.env.FORECAST_SERVICE_URL || 'http://localhost:8001';
+  }
   if (reqHost) {
-    const protocol = reqHost.includes('localhost') ? 'http' : 'https';
-    return `${protocol}://${reqHost}/_forecasting`;
+    return `https://${reqHost}/_forecasting`;
   }
   if (process.env.FORECAST_SERVICE_URL) {
     return process.env.FORECAST_SERVICE_URL;
