@@ -30,7 +30,7 @@ export async function getNutritionistKPIs(userId: string) {
     data: { data: { totalRecipes, weeklyMenusCount, activeUsers } },
     status: 200,
   };
-}
+}   
 
 export async function getNutritionistActivities(userId: string) {
   const authError = await verifyNutritionist(userId);
@@ -98,6 +98,7 @@ export async function getNutritionistRecipes(userId: string) {
       micronutrients: true,
       servings: true,
       imageUrl: true,
+      prepTimeMinutes: true,
       ingredients: {
         include: {
           ingredient: true
@@ -130,6 +131,7 @@ export async function getNutritionistRecipeById(userId: string, recipeId: string
       micronutrients: true,
       servings: true,
       imageUrl: true,
+      prepTimeMinutes: true,
       ingredients: {
         include: {
           ingredient: true
@@ -161,6 +163,7 @@ export async function createNutritionistRecipe(userId: string, input: CreateReci
     servings,
     imageUrl,
     ingredients,
+    prepTimeMinutes
   } = input;
 
   const recipe = await prisma.recipe.create({
@@ -176,6 +179,7 @@ export async function createNutritionistRecipe(userId: string, input: CreateReci
       sugar: sugar ?? 0,
       ...(micronutrients !== undefined && micronutrients !== null ? { micronutrients } : {}),
       servings,
+      prepTimeMinutes,
       nutritionistId: userId,
       ...(imageUrl ? { imageUrl } : {}),
       ...(ingredients && ingredients.length > 0 ? {
@@ -212,6 +216,7 @@ export async function updateNutritionistRecipe(userId: string, recipeId: string,
     micronutrients,
     servings,
     imageUrl,
+    prepTimeMinutes,
     ingredients,
   } = input;
 
@@ -231,6 +236,7 @@ export async function updateNutritionistRecipe(userId: string, recipeId: string,
         micronutrients: micronutrients === null ? Prisma.JsonNull : micronutrients
       }),
       ...(servings !== undefined && { servings }),
+      ...(prepTimeMinutes !== undefined && { prepTimeMinutes }),
       ...(imageUrl !== undefined && { imageUrl }),
       ...(ingredients !== undefined ? {
         ingredients: {

@@ -20,6 +20,7 @@ const EMPTY_FORM: RecipeFormData = {
   sugar: "",
   micronutrients: {},
   servings: "",
+  prepTimeMinutes: "0",
   imageUrl: "",
   ingredients: [],
 };
@@ -29,7 +30,7 @@ type Props = {
   isLoading: boolean;
   ingredientOptions: IngredientOption[];
   isIngredientsLoading: boolean;
-  onSave: (form: RecipeFormData) => Promise<boolean>;
+  onSave: (form: RecipeFormData) => Promise<{ ok: boolean; error?: string }>;
   onDelete: (id: string) => Promise<boolean>;
 };
 
@@ -131,7 +132,7 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
       ingredientId: ing.ingredient.id,
       quantity: ing.quantity,
       unit: ing.unit,
-      quantityInKg: 0,
+      quantityInKg: ing.quantityInKg,
     }));
 
     const rawMicro = row.micronutrients;
@@ -156,6 +157,7 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
       sugar: row.sugar !== undefined ? String(row.sugar) : "0",
       micronutrients: {},
       servings: String(row.servings),
+      prepTimeMinutes: String(row.prepTimeMinutes ?? 0),
       imageUrl: "",
       ingredients: existingIngredients,
     });
@@ -193,9 +195,9 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
       micronutrients: microRecord,
     };
 
-    const ok = await onSave(payload);
+    const result = await onSave(payload);
     setIsSubmitting(false);
-    if (ok) {
+    if (result.ok) {
       const savedName = form.name;
       cancelForm();
       setCustomAlert({
@@ -207,9 +209,11 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
         onConfirm: () => {},
       });
     } else {
+      const message = result.error ?? "Terjadi kesalahan saat menyimpan data resep.";
+      setErrorMsg(message);
       setCustomAlert({
         title: "Gagal Menyimpan Resep",
-        message: "Terjadi kesalahan saat menyimpan data resep. Pastikan semua field sudah diisi dengan benar.",
+        message,
         confirmLabel: "Tutup",
         variant: "destructive",
         hideCancel: true,
@@ -352,6 +356,17 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
                   min={1}
                   value={form.servings}
                   onChange={(e) => setForm({ ...form, servings: e.target.value })}
+                />
+              </label>
+              <label className={styles.field}>
+                <span className={styles.fieldLabel}>Waktu persiapan (menit)</span>
+                <input
+                  className={styles.input}
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={form.prepTimeMinutes}
+                  onChange={(e) => setForm({ ...form, prepTimeMinutes: e.target.value })}
                 />
               </label>
             </div>
@@ -662,6 +677,8 @@ export function RecipesTab({ recipes, isLoading, ingredientOptions, isIngredient
                 <dd>{viewNutritionRecipe.fat ?? 0} g</dd>
                 <dt>Natrium</dt>
                 <dd>{viewNutritionRecipe.sodium ?? 0} mg</dd>
+                <dt>Waktu persiapan</dt>
+                <dd>{viewNutritionRecipe.prepTimeMinutes} menit</dd>
               </dl>
 
               {viewNutritionRecipe.micronutrients &&

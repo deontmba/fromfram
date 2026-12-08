@@ -57,9 +57,11 @@ export type RecipeRow = {
   sugar?: number;
   micronutrients?: Record<string, string> | null;
   servings: number;
+  prepTimeMinutes: number;
   imageUrl: string | null;
   ingredients?: Array<{
     quantity: number;
+    quantityInKg: number;
     unit: string;
     ingredient: { id: string; name: string };
   }>;
@@ -98,6 +100,7 @@ export type RecipeFormData = {
   sugar: string;
   micronutrients: Record<string, string>;
   servings: string;
+  prepTimeMinutes: string;
   imageUrl: string;
   ingredients: RecipeIngredientEntry[];
 };
@@ -229,36 +232,48 @@ export function useNutritionistData() {
   }, []);
 
   const saveRecipe = useCallback(
-    async (form: RecipeFormData): Promise<boolean> => {
+    async (form: RecipeFormData): Promise<{ ok: boolean; error?: string }> => {
       const method = form.id ? "PATCH" : "POST";
       const url = form.id
         ? `/api/nutritionist/recipes/${form.id}`
         : "/api/nutritionist/recipes";
 
-      const res = await fetch(url, {
-        method,
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({
-          name: form.name,
-          description: form.description,
-          calories: parseInt(form.calories) || 0,
-          protein: parseFloat(form.protein) || 0,
-          carbs: parseFloat(form.carbs) || 0,
-          fat: parseFloat(form.fat) || 0,
-          fiber: parseFloat(form.fiber) || 0,
-          sodium: parseFloat(form.sodium) || 0,
-          sugar: parseFloat(form.sugar) || 0,
-          micronutrients: Object.keys(form.micronutrients || {}).length > 0 ? form.micronutrients : null,
-          servings: parseInt(form.servings) || 1,
-          imageUrl: form.imageUrl || undefined,
-          ingredients: form.ingredients.length > 0 ? form.ingredients : undefined,
-        }),
-      });
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({
+            name: form.name,
+            description: form.description,
+            calories: parseInt(form.calories) || 0,
+            protein: parseFloat(form.protein) || 0,
+            carbs: parseFloat(form.carbs) || 0,
+            fat: parseFloat(form.fat) || 0,
+            fiber: parseFloat(form.fiber) || 0,
+            sodium: parseFloat(form.sodium) || 0,
+            sugar: parseFloat(form.sugar) || 0,
+            micronutrients: Object.keys(form.micronutrients || {}).length > 0 ? form.micronutrients : null,
+            servings: parseInt(form.servings) || 1,
+            imageUrl: form.imageUrl || undefined,
+            ingredients: form.ingredients.length > 0 ? form.ingredients : undefined,
+            prepTimeMinutes: parseInt(form.prepTimeMinutes, 10) || 0,
+          }),
+        });
+        const json: { error?: string } = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { ok: false, error: json.error ?? "Gagal menyimpan resep." };
+        }
 
-      if (!res.ok) return false;
-      await fetchRecipes();
-      return true;
+        await fetchRecipes();
+        return { ok: true };
+      } catch (err) {
+        console.error("[useNutritionistData] saveRecipe", err);
+        return {
+          ok: false,
+          error: errorMessage(err, "Terjadi kesalahan koneksi saat menyimpan resep."),
+        };
+      }
     },
     [fetchRecipes]
   );

@@ -238,6 +238,8 @@ model Recipe {
   sugar           Float              @default(0)
   micronutrients  Json?
   servings        Int
+  prepTimeMinutes Int                @default(0) //UAS
+  
   imageUrl        String?
   createdAt       DateTime           @default(now())
 

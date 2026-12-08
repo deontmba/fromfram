@@ -21,6 +21,7 @@ export const createRecipeSchema = z.object({
   servings: z.number().int().positive('Servings harus berupa angka positif.'),
   imageUrl: z.string().optional(),
   ingredients: z.array(recipeIngredientSchema).optional(),
+  prepTimeMinutes: z.number().int().min(0, 'Waktu persiapan tidak boleh negatif.').optional().default(0),
 });
 
 export const updateRecipeSchema = z.object({
@@ -36,6 +37,7 @@ export const updateRecipeSchema = z.object({
   micronutrients: z.record(z.string(), z.string()).optional().nullable(),
   servings: z.number().int().positive().optional(),
   imageUrl: z.string().optional(),
+  prepTimeMinutes: z.number().int().min(0, 'Waktu persiapan tidak boleh negatif.').optional(),
   ingredients: z.array(recipeIngredientSchema).optional(),
 });
 
