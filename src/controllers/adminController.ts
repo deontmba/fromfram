@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, SubscriptionStatus, TransactionStatus, DeliveryStatus } from '@prisma/client';
 import prisma from '@/lib/prisma';
 import { verifyRole } from '@/lib/auth';
 import { formatRelativeTime } from '@/lib/format';
@@ -734,6 +734,39 @@ export async function getAdminDashboardStats(adminId: string) {
       activeSubscriptions,
       todayDeliveries: todayDeliveriesCount,
       activities: finalActivities,
+    },
+    status: 200,
+  };
+}
+
+
+
+function countsByKey(keys: string[], rows: { key: string; count: number }[]) {
+  const result: Record<string, number> = Object.fromEntries(keys.map((k) => [k, 0]));
+  for (const row of rows) result[row.key] = row.count;
+  return result;
+}
+
+export async function getAdminSummary(adminId: string) {
+  const authError = await verifyAdmin(adminId);
+  if (authError) return authError;
+
+  const [subscriptions, transactions, deliveries, addresses] = await Promise.all([
+    prisma.subscription.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.transaction.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.delivery.groupBy({ by: ['status'], _count: { _all: true } }),
+    prisma.address.groupBy({ by: ['province'], _count: { _all: true } }),
+  ]);
+
+  const toRows = (rows: { status: string; _count: { _all: number } }[]) =>
+    rows.map((r) => ({ key: r.status, count: r._count._all }));
+
+  return {
+    data: {
+      subscriptionsByStatus: countsByKey(Object.values(SubscriptionStatus), toRows(subscriptions)),
+      transactionsByStatus: countsByKey(Object.values(TransactionStatus), toRows(transactions)),
+      deliveriesByStatus: countsByKey(Object.values(DeliveryStatus), toRows(deliveries)),
+      addressesByProvince: Object.fromEntries(addresses.map((r) => [r.province, r._count._all])),
     },
     status: 200,
   };

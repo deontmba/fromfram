@@ -33,3 +33,19 @@ export async function verifyRequestRole(req: NextRequest, role: 'ADMIN' | 'NUTRI
 }
 
 export const verifyAdminRequest = (req: NextRequest) => verifyRequestRole(req, 'ADMIN');
+
+
+
+// UAS -- 140810230050
+export async function authorizeOwnerOrAdmin(
+  sessionUserId: string,
+  ownerId: string
+): Promise<{ error: string; status: number } | null> {
+  if (sessionUserId === ownerId) return null;
+
+  if (await verifyRole(sessionUserId, 'ADMIN')) {
+    return { error: 'Forbidden. Only the owner or an admin can change this resource.', status: 403 };
+  }
+
+  return null;
+}

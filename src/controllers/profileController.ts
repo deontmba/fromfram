@@ -1,9 +1,11 @@
 import prisma from '@/lib/prisma';
 import { prismaErrorCode } from '@/lib/errors';
+import { authorizeOwnerOrAdmin } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 import { SubscriptionStatus } from '@prisma/client';
 import { AddAddressInput, UpdateProfileInput, UpdateHealthInput } from '@/schemas';
 import { NutritionalProfileData } from '@/types';
+import { Address } from '@/components/profile/mock-data';
 
 const addressSelect = {
   id: true,
@@ -336,14 +338,9 @@ export const manageAddress = {
 
   update: async (userId: string, addressId: string, body: Partial<AddAddressInput>) => {
     try {
-      const existing = await prisma.address.findFirst({
-        where: { id: addressId, userId },
-        select: { id: true, isDefault: true },
-      });
-
-      if (!existing) {
-        return NextResponse.json({ message: 'Alamat tidak ditemukan' }, { status: 404 });
-      }
+      const found = await findAddressForChange(userId, addressId);
+      if ('response' in found) return found.response;
+      const ownerId = found.address.userId;
 
       const updateData: Record<string, unknown> = {};
       if (isNonEmptyString(body.recipientName)) updateData.recipientName = body.recipientName.trim();
@@ -369,7 +366,7 @@ export const manageAddress = {
       if (wantsDefault) {
         const [, updatedAddress] = await prisma.$transaction([
           prisma.address.updateMany({
-            where: { userId },
+            where: { userId: ownerId },
             data: { isDefault: false },
           }),
           prisma.address.update({
@@ -396,18 +393,12 @@ export const manageAddress = {
 
   setDefault: async (userId: string, addressId: string) => {
     try {
-      const targetAddress = await prisma.address.findFirst({
-        where: { id: addressId, userId },
-        select: { id: true },
-      });
-
-      if (!targetAddress) {
-        return NextResponse.json({ message: 'Alamat tidak ditemukan' }, { status: 404 });
-      }
+      const found = await findAddressForChange(userId, addressId);
+      if ('response' in found) return found.response;
 
       const [, updatedAddress] = await prisma.$transaction([
         prisma.address.updateMany({
-          where: { userId },
+          where: { userId: found.address.userId },
           data: { isDefault: false },
         }),
         prisma.address.update({
@@ -430,21 +421,16 @@ export const manageAddress = {
 
   delete: async (userId: string, addressId: string) => {
     try {
-      const existing = await prisma.address.findFirst({
-        where: { id: addressId, userId },
-        select: { id: true, isDefault: true },
-      });
-
-      if (!existing) {
-        return NextResponse.json({ message: 'Alamat tidak ditemukan' }, { status: 404 });
-      }
+      const found = await findAddressForChange(userId, addressId);
+      if ('response' in found) return found.response;
+      const existing = found.address;
 
       await prisma.$transaction(async (tx) => {
         await tx.address.delete({ where: { id: addressId } });
 
         if (existing.isDefault) {
           const nextAddress = await tx.address.findFirst({
-            where: { userId },
+            where: { userId: existing.userId },
             orderBy: { label: 'asc' },
             select: { id: true },
           });
@@ -472,3 +458,25 @@ export const manageAddress = {
     }
   },
 };
+
+
+
+
+
+// UAS -- 140810230050
+async function findAddressForChange(userId: string, addressId: string) {
+  const address = await prisma.address.findUnique({
+    where: { id: addressId },
+    select: { id: true, userId: true, isDefault: true },
+  });
+  if (!address) {
+    return { response: NextResponse.json({ message: 'Alamat tidak ditemukan' }, { status: 404 }) };
+  }
+
+  const denied = await authorizeOwnerOrAdmin(userId, address.userId);
+  if (denied) {
+    return { response: NextResponse.json({ message: denied.error }, { status: denied.status }) };
+  }
+
+  return { address };
+}
