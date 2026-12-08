@@ -13,6 +13,7 @@ export type Ingredient = {
   isAllergen: boolean;
   stockKg: number;
   pricePerKg: number;
+  minStockKg: number;
 };
 
 export const LOW_STOCK_KG = 5;

@@ -260,6 +260,7 @@ model Ingredient {
   isAllergen           Boolean               @default(false)
   stockKg              Float                 @default(0)
   pricePerKg           Float                 @default(0)
+  minStockKg           Float                 @default(0)
 
   recipes              RecipeIngredient[]
   farmerSupplyItems    FarmerSupplyItem[]

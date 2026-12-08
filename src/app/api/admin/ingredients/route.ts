@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const ingredients = await prisma.ingredient.findMany({
-      select: { id: true, name: true, origin: true, supplierName: true, isAllergen: true, stockKg: true, pricePerKg: true },
+      select: { id: true, name: true, origin: true, supplierName: true, isAllergen: true, stockKg: true, pricePerKg: true, minStockKg: true },
       orderBy: { name: 'asc' },
     });
     return NextResponse.json({ data: ingredients });
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { name, origin, supplierName, isAllergen, stockKg, pricePerKg } = body;
+    const { name, origin, supplierName, isAllergen, stockKg, pricePerKg, minStockKg } = body;
 
     if (!name || typeof name !== 'string' || !name.trim()) {
       return NextResponse.json({ error: 'Nama bahan baku wajib diisi.' }, { status: 400 });
@@ -53,6 +53,7 @@ export async function POST(req: NextRequest) {
         isAllergen: Boolean(isAllergen),
         stockKg: initialStock,
         pricePerKg: Math.max(0, Number.isFinite(Number(pricePerKg)) ? Number(pricePerKg) : 0),
+        minStockKg: Math.max(0, Number.isFinite(Number(minStockKg)) ? Number(minStockKg) : 0),
       },
     });
 

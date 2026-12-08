@@ -19,7 +19,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     const body = await req.json();
-    const { name, origin, supplierName, isAllergen, stockKg, pricePerKg } = body;
+    const { name, origin, supplierName, isAllergen, stockKg, pricePerKg, minStockKg } = body;
 
     const data: Record<string, unknown> = {};
     if (name !== undefined) {
@@ -43,6 +43,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
     if (pricePerKg !== undefined) {
       data.pricePerKg = Math.max(0, Number.isFinite(Number(pricePerKg)) ? Number(pricePerKg) : 0);
+    }
+    if (minStockKg !== undefined) {
+      data.minStockKg = Math.max(0, Number.isFinite(Number(minStockKg)) ? Number(minStockKg) : 0);
     }
 
     const ingredient = await prisma.ingredient.update({

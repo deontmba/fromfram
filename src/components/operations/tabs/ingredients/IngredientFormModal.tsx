@@ -23,30 +23,26 @@ export function IngredientFormModal({
   const [supplierName, setSupplierName] = useState(initialData?.supplierName === "-" ? "" : initialData?.supplierName || "");
   const [stockKg, setStockKg] = useState(initialData !== undefined && initialData !== null ? String(initialData.stockKg) : "");
   const [pricePerKg, setPricePerKg] = useState(initialData !== undefined && initialData !== null ? String(initialData.pricePerKg) : "");
+  const [minStockKg, setMinStockKg] = useState(initialData ? String(initialData.minStockKg) : "");
   const [isAllergen, setIsAllergen] = useState(initialData?.isAllergen || false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError("");
 
-    if (!name.trim()) {
-      setError("Nama bahan baku wajib diisi.");
-      return;
-    }
-
+    const errs: Record<string, string> = {};
+    if (!name.trim()) errs.name = "Nama bahan baku wajib diisi.";
     const stock = parseFloat(stockKg);
-    if (isNaN(stock) || stock < 0) {
-      setError("Sisa stok harus berupa angka non-negatif (≥ 0).");
-      return;
-    }
-
+    if (isNaN(stock) || stock < 0) errs.stockKg = "Sisa stok harus angka 0 atau lebih.";
     const price = parseFloat(pricePerKg);
-    if (isNaN(price) || price < 0) {
-      setError("Harga acuan / KG harus berupa angka non-negatif (≥ 0).");
-      return;
-    }
+    if (isNaN(price) || price < 0) errs.pricePerKg = "Harga harus angka 0 atau lebih.";
+    const minStock = parseFloat(minStockKg);
+    if (isNaN(minStock) || minStock < 0) errs.minStockKg = "Stok minimum harus angka 0 atau lebih.";
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) return;
 
     setIsSubmitting(true);
     try {
@@ -62,6 +58,7 @@ export function IngredientFormModal({
           supplierName: supplierName.trim() || "-",
           stockKg: stock,
           pricePerKg: price,
+          minStockKg: minStock,
           isAllergen,
         }),
       });
@@ -86,7 +83,7 @@ export function IngredientFormModal({
       subtitle={isEdit ? initialData?.name : "Detail bahan baku untuk katalog dan persediaan"}
       onClose={onClose}
     >
-      <form onSubmit={handleSubmit} style={{ display: "contents" }}>
+      <form onSubmit={handleSubmit} noValidate style={{ display: "contents" }}>
         <div className={styles.modalBody}>
           <label className={styles.field}>
             <span className={styles.fieldLabel}>
@@ -100,6 +97,7 @@ export function IngredientFormModal({
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
+            {fieldErrors.name && <p className={clsx(styles.fieldHint, styles.required)}>{fieldErrors.name}</p>}
           </label>
 
           <div className={styles.fieldGrid}>
@@ -143,6 +141,7 @@ export function IngredientFormModal({
                 />
                 <span className={clsx(styles.affix, styles.affixEnd)}>kg</span>
               </span>
+              {fieldErrors.stockKg && <p className={clsx(styles.fieldHint, styles.required)}>{fieldErrors.stockKg}</p>}
             </label>
 
             <label className={styles.field}>
@@ -165,8 +164,28 @@ export function IngredientFormModal({
               {parseFloat(pricePerKg) > 0 && (
                 <p className={styles.fieldHint}>{formatRupiah(parseFloat(pricePerKg))} / kg</p>
               )}
+              {fieldErrors.pricePerKg && <p className={clsx(styles.fieldHint, styles.required)}>{fieldErrors.pricePerKg}</p>}
             </label>
           </div>
+
+          <label className={styles.field}>
+            <span className={styles.fieldLabel}>
+              Stok minimum <span className={styles.required}>*</span>
+            </span>
+            <span className={styles.affixWrap}>
+              <input
+                className={styles.input}
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0.00"
+                value={minStockKg}
+                onChange={(e) => setMinStockKg(e.target.value)}
+              />
+              <span className={clsx(styles.affix, styles.affixEnd)}>kg</span>
+            </span>
+            {fieldErrors.minStockKg && <p className={clsx(styles.fieldHint, styles.required)}>{fieldErrors.minStockKg}</p>}
+          </label>
 
           <label className={styles.checkRow}>
             <input type="checkbox" checked={isAllergen} onChange={(e) => setIsAllergen(e.target.checked)} />
@@ -185,6 +204,7 @@ export function IngredientFormModal({
           </button>
         </div>
       </form>
+      {isSubmitting && <div className={styles.toast} role="status">Menyimpan bahan baku...</div>}
     </Modal>
   );
 }

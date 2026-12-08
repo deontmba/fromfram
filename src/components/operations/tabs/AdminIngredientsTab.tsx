@@ -28,6 +28,13 @@ export function AdminIngredientsTab() {
   // Search / filter
   const [search, setSearch] = useState("");
   const [stockFilter, setStockFilter] = useState("all");
+  const [successToast, setSuccessToast] = useState("");
+
+  useEffect(() => {
+    if (!successToast) return;
+    const timer = setTimeout(() => setSuccessToast(""), 3000);
+    return () => clearTimeout(timer);
+  }, [successToast]);
 
   const [customAlert, setCustomAlert] = useState<{
     title: string;
@@ -176,6 +183,7 @@ export function AdminIngredientsTab() {
                 <th>Bahan baku</th>
                 <th>Supplier / asal</th>
                 <th>Stok</th>
+                <th>Minimal Stok</th>
                 <th>Harga / kg</th>
                 <th aria-label="Aksi" />
               </tr>
@@ -194,6 +202,7 @@ export function AdminIngredientsTab() {
                     <span className={styles.cellSub}>{item.origin || "-"}</span>
                   </td>
                   <td><StockBadge stockKg={item.stockKg} /></td>
+                  <td className={styles.nowrap}>{item.minStockKg} kg</td>
                   <td className={styles.nowrap}>{item.pricePerKg > 0 ? formatRupiah(item.pricePerKg) : "-"}</td>
                   <td>
                     <div className={styles.rowActions}>
@@ -219,7 +228,7 @@ export function AdminIngredientsTab() {
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={5} className={styles.emptyState}>
+                  <td colSpan={6} className={styles.emptyState}>
                     {search || stockFilter !== "all"
                       ? "Tidak ada bahan baku yang cocok dengan filter."
                       : "Belum ada bahan baku."}
@@ -236,15 +245,22 @@ export function AdminIngredientsTab() {
       </p>
 
       {showAddModal && (
-        <IngredientFormModal onClose={() => setShowAddModal(false)} onSuccess={fetchIngredients} />
+        <IngredientFormModal
+          onClose={() => setShowAddModal(false)}
+          onSuccess={() => { fetchIngredients(); setSuccessToast("Bahan baku berhasil ditambahkan."); }}
+        />
       )}
 
       {editingIngredient && (
         <IngredientFormModal
           initialData={editingIngredient}
           onClose={() => setEditingIngredient(null)}
-          onSuccess={fetchIngredients}
+          onSuccess={() => { fetchIngredients(); setSuccessToast("Bahan baku berhasil diperbarui."); }}
         />
+      )}
+
+      {successToast && (
+        <div className={clsx(styles.toast, styles.toastSuccess)} role="status">{successToast}</div>
       )}
 
       {adjustIngredient && (

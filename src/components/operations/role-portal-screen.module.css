@@ -1156,6 +1156,10 @@
   color: var(--muted);
 }
 
+.toastSuccess {
+  background: green;
+}
+
 .required {
   color: #b91c1c;
 }
