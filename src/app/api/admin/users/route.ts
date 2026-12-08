@@ -8,14 +8,33 @@ export async function GET(req: NextRequest) {
   if ('error' in session) return getAuthErrorResponse(session.error);
 
   try {
-    const { searchParams } = new URL(req.url);
+    const { searchParams } = req.nextUrl;
+    const q = searchParams.get('q')?.trim();
+    const urut = searchParams.get('urut') ?? 'terbaru';
+    const rawPage = searchParams.get('page') ?? '1';
+    const rawLimit = searchParams.get('limit') ?? '20';
+    const page = Number(rawPage);
+    const limit = Number(rawLimit);
+
+    if (
+      (q !== undefined && (!q || q.includes('\0'))) ||
+      (urut !== 'terbaru' && urut !== 'nama') ||
+      !/^[1-9][0-9]*$/.test(rawPage) ||
+      !/^[1-9][0-9]*$/.test(rawLimit) ||
+      limit > 50 ||
+      (page - 1) * limit > 2147483647 ||
+      ['q', 'urut', 'page', 'limit'].some((key) => searchParams.getAll(key).length > 1)
+    ) {
+      return NextResponse.json({ error: 'Parameter daftar tidak valid.' }, { status: 400 });
+    }
 
     const result = await getAdminUsers(session.userId, {
-      search: searchParams.get('search'),
+      search: q?.replace(/[\\%_]/g, '\\$&') ?? searchParams.get('search'),
       status: searchParams.get('status'),
       plan: searchParams.get('plan'),
-      page: searchParams.get('page') ? parseInt(searchParams.get('page')!) : 1,
-      limit: searchParams.get('limit') ? parseInt(searchParams.get('limit')!) : 20,
+      page,
+      limit,
+      urut,
     });
 
     if ('error' in result) {

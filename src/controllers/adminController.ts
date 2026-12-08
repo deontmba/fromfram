@@ -29,12 +29,13 @@ export async function getAdminUsers(
     plan?: string | null;
     page?: number;
     limit?: number;
+    urut?: 'terbaru' | 'nama';
   } = {}
 ) {
   const authError = await verifyAdmin(userId);
   if (authError) return authError;
 
-  const { search, status, plan, page = 1, limit = 20 } = filters;
+  const { search, status, plan, page = 1, limit = 20, urut } = filters;
   const skip = (page - 1) * limit;
 
   const where = {
@@ -102,7 +103,7 @@ export async function getAdminUsers(
           select: { deliveries: true },
         },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [urut === 'nama' ? { name: 'asc' } : { createdAt: 'desc' }, { id: 'asc' }],
       skip,
       take: limit,
     }),
